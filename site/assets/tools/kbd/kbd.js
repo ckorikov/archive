@@ -1,5 +1,5 @@
-const charMap = (from, to) => new Map([...from].map((c, i) => [c, to[i]]));
-const mapChars = (fn) => (text) => Array.from(text, fn).join("");
+const charMap = (from, to) => new Map([...from].map((char, index) => [char, to[index]]));
+const mapChars = (transform) => (text) => Array.from(text, transform).join("");
 
 // Rows of the main block: base level, then Shift level, key for key.
 const EN_ROWS = [
@@ -83,12 +83,20 @@ const ROW_LENGTHS = EN_ROWS.slice(0, 4).map((row) => row.length);
 
 /** Splits base caps into the four rows; ISO's extra key cap is left over. */
 const splitRows = (baseCaps) => {
-  let start = 0;
-  const rows = ROW_LENGTHS.map((length) =>
-    baseCaps.slice(start, (start += length)),
-  );
-  return [...rows, baseCaps.slice(start)];
+  const rows = [];
+  let offset = 0;
+  for (const length of ROW_LENGTHS) {
+    rows.push(baseCaps.slice(offset, offset + length));
+    offset += length;
+  }
+  return [...rows, baseCaps.slice(offset)];
 };
+
+const physicalKey = (code, en, x, y, width = 1) =>
+  ({ code, en, x, y, width, height: 1 });
+
+const keyRow = (caps, x, y) =>
+  Array.from(caps, (cap, index) => physicalKey(codeOfCap(cap), cap, x + index, y));
 
 /**
  * Main block without modifiers; ISO adds the key left of Z and moves Backslash.
@@ -97,24 +105,22 @@ const splitRows = (baseCaps) => {
  * after fn, control, option (1u) and command (1.25u) instead of PC's 3 × 1.25u.
  */
 const buildKeys = (baseCaps, isIso, isApple) => {
-  const keys = [];
-  const addKey = (code, en, x, y, width = 1) =>
-    keys.push({ code, en, x, y, width, height: 1 });
-  const addRow = (caps, x, y) =>
-    [...caps].forEach((cap, i) => addKey(codeOfCap(cap), cap, x + i, y));
   const [digits, top, home, bottom, isoExtra] = splitRows(baseCaps);
   const backslash = top.at(-1);
-  addRow(digits, 0, 0);
-  addRow(top.slice(0, -1), 1.5, 1);
-  addRow(home, 1.75, 2);
-  addKey(
-    "Backslash",
-    backslash,
-    ...(isIso ? [12.75, 2] : [13.5, 1, isApple ? 1 : 1.5]),
+  const backslashKey = isIso
+    ? physicalKey("Backslash", backslash, 12.75, 2)
+    : physicalKey("Backslash", backslash, 13.5, 1, isApple ? 1 : 1.5);
+  const keys = [
+    ...keyRow(digits, 0, 0),
+    ...keyRow(top.slice(0, -1), 1.5, 1),
+    ...keyRow(home, 1.75, 2),
+    backslashKey,
+  ];
+  if (isIso) keys.push(physicalKey("IntlBackslash", isoExtra || backslash, 1.25, 3));
+  keys.push(
+    ...keyRow(bottom, 2.25, 3),
+    physicalKey("Space", null, isApple ? 4.25 : 3.75, 4, isApple ? 5 : 6.25),
   );
-  if (isIso) addKey("IntlBackslash", isoExtra || backslash, 1.25, 3);
-  addRow(bottom, 2.25, 3);
-  addKey("Space", null, ...(isApple ? [4.25, 4, 5] : [3.75, 4, 6.25]));
   return keys;
 };
 
@@ -129,42 +135,48 @@ const createAlphabet = (chars, otherChars, caps) => {
   const capByChar = charMap(chars, caps);
   return {
     chars,
-    convert: mapChars((c) => converted.get(c) ?? c),
-    keepOwn: mapChars((c) => (foreign.has(c) && !own.has(c) ? "" : c)),
-    keyOf: (c) => capByChar.get(c) ?? null,
+    convert: mapChars((char) => converted.get(char) ?? char),
+    keepOwn: mapChars((char) => (foreign.has(char) && !own.has(char) ? "" : char)),
+    keyOf: (char) => capByChar.get(char) ?? null,
+  };
+};
+
+const createAlphabets = (en, ru) => {
+  // Both levels follow the base caps, so every char maps to its key cap.
+  const caps = en[0].repeat(2);
+  const enChars = en.join("");
+  const ruChars = ru.join("");
+  return {
+    en: createAlphabet(enChars, ruChars, caps),
+    ru: createAlphabet(ruChars, enChars, caps),
+  };
+};
+
+const createPressedCodeResolver = (capOf, alphabets, maySwapCodes) => {
+  if (!maySwapCodes) return ({ code }) => code;
+  const swappableCodeByCap = new Map(
+    SWAPPABLE_CODES.map((code) => [capOf(code), code]),
+  );
+  return ({ key, code }) => {
+    if (!SWAPPABLE_CODES.includes(code)) return code;
+    const cap = Object.values(alphabets)
+      .map((alphabet) => alphabet.keyOf(key))
+      .find((candidate) => swappableCodeByCap.has(candidate));
+    return swappableCodeByCap.get(cap) ?? code;
   };
 };
 
 const createLayout = ({ platform, geometry, en, ru }) => {
   const isApple = platform === "macos";
   const isIso = geometry === "iso";
-  // Both levels follow the base caps, so every char maps to its key cap.
-  const [baseCaps] = en;
-  const caps = baseCaps.repeat(2);
-  const [enChars, ruChars] = [en, ru].map((levels) => levels.join(""));
-  const alphabets = {
-    en: createAlphabet(enChars, ruChars, caps),
-    ru: createAlphabet(ruChars, enChars, caps),
-  };
-
-  const keys = buildKeys(baseCaps, isIso, isApple).map((key) => ({
+  const alphabets = createAlphabets(en, ru);
+  const keys = buildKeys(en[0], isIso, isApple).map((key) => ({
     ...key,
     ru: key.en && alphabets.en.convert(key.en),
   }));
   const capByCode = new Map(keys.map((key) => [key.code, key.en]));
   const capOf = (code) => capByCode.get(code) ?? null;
-
-  const swappableCodeByCap = new Map(
-    SWAPPABLE_CODES.map((code) => [capOf(code), code]),
-  );
-  const pressedCode = ({ key, code }) => {
-    if (!isApple || !isIso || !SWAPPABLE_CODES.includes(code)) return code;
-    const cap = Object.values(alphabets)
-      .map((alphabet) => alphabet.keyOf(key))
-      .find((c) => swappableCodeByCap.has(c));
-    return swappableCodeByCap.get(cap) ?? code;
-  };
-
+  const pressedCode = createPressedCodeResolver(capOf, alphabets, isApple && isIso);
   const id = layoutId(platform, geometry);
   return { id, platform, geometry, keys, ...alphabets, capOf, pressedCode };
 };

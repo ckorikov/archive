@@ -22,7 +22,14 @@
     </label>
 </div>
 <div class="keyboard" aria-hidden="true"></div>
-<div class="kbd-layout" id="kbd-layout"></div>
+<div class="kbd-layout" id="kbd-layout">
+    <div role="group" aria-label="Platform">
+        <button type="button" data-choice="platform" data-value="windows">Windows</button><button type="button" data-choice="platform" data-value="macos">Mac</button>
+    </div>
+    <div role="group" aria-label="Keyboard">
+        <button type="button" data-choice="geometry" data-value="iso">ISO</button><button type="button" data-choice="geometry" data-value="ansi">ANSI</button>
+    </div>
+</div>
 <style>
     .kbd-layout {
       display: flex;
@@ -137,103 +144,7 @@
       .key__ru { font-size: var(--text-xs); }
     }
 </style>
-{{- with .Resources.Get "kbd.js" | minify | fingerprint }}
-<script type="module">
-    import { LAYOUTS, detectLayout, layoutId } from "{{ .RelPermalink }}";
-    const PRESS_HIGHLIGHT_MS = 150;
-    const CHOICES = {
-      platform: { label: "Platform", options: { windows: "Windows", macos: "Mac" } },
-      geometry: { label: "Keyboard", options: { iso: "ISO", ansi: "ANSI" } },
-    };
-    const fields = [...document.querySelectorAll(".kbd textarea")];
-    const board = document.querySelector(".keyboard");
-    const selector = document.getElementById("kbd-layout");
-    const keyElements = new Map();
-    let layout = detectLayout(navigator.userAgentData?.platform || navigator.platform);
-    let activeField = fields[0];
-
-    const element = (tag, props) => Object.assign(document.createElement(tag), props);
-    const span = (className, textContent) => element("span", { className, textContent });
-    const otherField = (field) => fields.find((other) => other !== field);
-
-    const createKey = ({ code, x, y, width, height, en, ru }) => {
-      const key = span("key", "");
-      key.dataset.code = code;
-      for (const [name, value] of Object.entries({ x, y, w: width, h: height }))
-        key.style.setProperty(`--${name}`, value);
-      if (!en) return key;
-      key.append(span("key__en", en.toUpperCase()));
-      if (ru !== en) key.append(span("key__ru", ru));
-      return key;
-    };
-
-    const renderKeyboard = () => {
-      for (const key of keyElements.values()) clearTimeout(key.timer);
-      keyElements.clear();
-      board.replaceChildren(...layout.keys.map((key) => {
-        const keyElement = createKey(key);
-        keyElements.set(key.code, keyElement);
-        return keyElement;
-      }));
-    };
-
-    const highlightKey = (code) => {
-      const key = keyElements.get(code);
-      if (!key) return;
-      key.classList.add("is-pressed");
-      clearTimeout(key.timer);
-      key.timer = setTimeout(() => key.classList.remove("is-pressed"), PRESS_HIGHLIGHT_MS);
-    };
-
-    // Strips foreign chars from the typed field and mirrors it into the other one.
-    const syncFields = () => {
-      const { keepOwn, convert } = layout[activeField.dataset.alphabet];
-      const clean = keepOwn(activeField.value);
-      if (clean !== activeField.value) {
-        const caret = keepOwn(activeField.value.slice(0, activeField.selectionEnd)).length;
-        activeField.value = clean;
-        activeField.setSelectionRange(caret, caret);
-      }
-      otherField(activeField).value = convert(clean);
-    };
-
-    const choiceButtons = Object.entries(CHOICES).flatMap(([name, { label, options }]) => {
-      const group = selector.appendChild(element("div"));
-      group.setAttribute("role", "group");
-      group.setAttribute("aria-label", label);
-      return Object.entries(options).map(([value, text]) => {
-        const button = group.appendChild(element("button", { type: "button", textContent: text }));
-        button.addEventListener("click", () => selectLayout({ ...layout, [name]: value }));
-        return { name, value, button };
-      });
-    });
-
-    const selectLayout = ({ platform, geometry }) => {
-      layout = LAYOUTS[layoutId(platform, geometry)];
-      for (const { name, value, button } of choiceButtons)
-        button.setAttribute("aria-pressed", String(layout[name] === value));
-      renderKeyboard();
-      syncFields();
-    };
-    selectLayout(layout);
-
-    // Resizing one field resizes the other; equal heights end the ping-pong.
-    const heightSync = new ResizeObserver((entries) => {
-      for (const { target } of entries) {
-        const other = otherField(target);
-        if (other.offsetHeight !== target.offsetHeight)
-          other.style.height = `${target.offsetHeight}px`;
-      }
-    });
-
-    for (const field of fields) {
-      heightSync.observe(field);
-      field.addEventListener("keydown", (event) => highlightKey(layout.pressedCode(event)));
-      field.addEventListener("input", () => {
-        activeField = field;
-        syncFields();
-      });
-    }
-</script>
+{{- with resources.Get "tools/kbd/kbd-ui.js" | js.Build (dict "format" "esm" "minify" true) | fingerprint }}
+<script type="module" src="{{ .RelPermalink }}"></script>
 {{- end }}
 {{ end }}

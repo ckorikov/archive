@@ -78,6 +78,29 @@ def test_kbd_rejects_other_layout(page: Page) -> None:
     expect(page.locator("#kbd-en")).to_have_value("hello !")
 
 
+def test_kbd_switches_layout_and_highlights_physical_keys(page: Page) -> None:
+    page.clock.install()
+    page.goto(BASE_URL + "/tools/kbd/")
+    page.get_by_role("button", name="Windows").click()
+    page.get_by_role("button", name="ANSI").click()
+    expect(page.get_by_role("button", name="Windows")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator('.key[data-code="IntlBackslash"]')).to_have_count(0)
+    page.locator("#kbd-en").fill("`")
+    expect(page.locator("#kbd-ru")).to_have_value("ё")
+
+    page.get_by_role("button", name="Mac").click()
+    expect(page.locator("#kbd-ru")).to_have_value("]")
+    page.get_by_role("button", name="ISO").click()
+    expect(page.get_by_role("button", name="ISO")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator('.key[data-code="IntlBackslash"]')).to_have_count(1)
+
+    key = page.locator('.key[data-code="IntlBackslash"]')
+    page.locator("#kbd-en").dispatch_event("keydown", {"key": "`", "code": "Backquote"})
+    expect(key).to_have_class("key is-pressed")
+    page.clock.fast_forward(151)
+    expect(key).to_have_class("key")
+
+
 def test_kbd_fields_resize_together(page: Page) -> None:
     page.goto(BASE_URL + "/tools/kbd/")
     page.locator("#kbd-en").evaluate("el => el.style.height = '300px'")

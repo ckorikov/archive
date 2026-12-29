@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LAYOUTS, detectLayout, layoutId } from "../../site/extra/tools/kbd/kbd.js";
+import { LAYOUTS, detectLayout, layoutId } from "../../site/assets/tools/kbd/kbd.js";
 
 const win = LAYOUTS["windows-ansi"];
 
