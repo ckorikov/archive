@@ -33,10 +33,21 @@ enableRobotsTxt = true
   rel = 'alternate'
   permalinkable = false
 
+# Markdown mirrors each HTML page and is fetched only on demand.
+[mediaTypes.'text/markdown']
+  suffixes = ['md']
+
+[outputFormats.Markdown]
+  mediaType = 'text/markdown'
+  baseName = 'index'
+  isPlainText = true
+  rel = 'alternate'
+  permalinkable = false
+
 [outputs]
-  home = ['HTML', 'RSS', 'Schema']
-  section = ['HTML', 'RSS', 'Schema']
-  page = ['HTML', 'Schema']
+  home = ['HTML', 'RSS', 'Schema', 'Markdown']
+  section = ['HTML', 'RSS', 'Schema', 'Markdown']
+  page = ['HTML', 'Schema', 'Markdown']
 
 # Hand-written pages (tools) live outside the generated content/ dir.
 # An explicit content mount replaces the default, so content/ is listed too.

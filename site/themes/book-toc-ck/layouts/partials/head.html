@@ -84,6 +84,12 @@
 {{- with .OutputFormats.Get "Schema" }}
 <link rel="{{ .Rel }}" type="{{ .MediaType.Type }}" href="{{ .RelPermalink }}">
 {{- end }}
+{{- with .OutputFormats.Get "Markdown" }}
+<link rel="{{ .Rel }}" type="{{ .MediaType.Type }}" href="{{ .RelPermalink }}">
+{{- end }}
+{{- with (site.GetPage "/").Params.markdown_text }}
+<link rel="describedby" href="{{ "llms.txt" | relURL }}">
+{{- end }}
 {{/* Main CSS (fonts + styles bundled) */}}
 {{- $fonts := resources.Get "css/fonts.css" -}}
 {{- $main := resources.Get "css/main.css" -}}

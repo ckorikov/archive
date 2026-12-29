@@ -168,3 +168,30 @@ def test_teaching_index_links_to_optional_lecture_graph(page: Page) -> None:
     lectures = [node for node in full if "LearningResource" in node["@type"]]
     assert len(lectures) == page.locator(".lecture").count()
     assert all("datePublished" in lecture and "identifier" in lecture for lecture in lectures)
+
+
+def test_markdown_variants_and_llms_index_are_optional(page: Page) -> None:
+    import re
+    from urllib.parse import urlsplit
+
+    requests: list[str] = []
+    page.on("request", lambda request: requests.append(urlsplit(request.url).path))
+    page.goto(BASE_URL + "/teaching/2026-mipt-effective-ai-2026/", wait_until="networkidle")
+    href = page.locator('link[rel="alternate"][type="text/markdown"]').get_attribute("href")
+    assert href == "/teaching/2026-mipt-effective-ai-2026/index.md"
+    llms = page.locator('link[rel="describedby"]').get_attribute("href")
+    assert llms == "/llms.txt"
+    assert href not in requests and llms not in requests
+    response = page.request.get(BASE_URL + href)
+    assert response.ok
+    assert "text/markdown" in response.headers["content-type"]
+    markdown = response.text()
+    assert markdown.startswith("# Effective AI 2026")
+    assert "## Syllabus" in markdown
+    assert len(re.findall(r"^\d+\. \[", markdown, re.M)) == int(page.locator(".syllabus .lecture").count())
+    response = page.request.get(BASE_URL + llms)
+    assert response.ok
+    index = response.text()
+    assert index.startswith("# Constantine Korikov — Archive\n\n> ")
+    assert "Base URL: https://korikov.cc/" in index
+    assert "https://korikov.cc/teaching/2026-mipt-effective-ai-2026/index.md" in index

@@ -43,6 +43,15 @@ course pages. GitHub Pages serves static resources without configurable HTTP
 Link headers, so the HTML link permits explicit discovery while the embedded
 graph remains available to crawlers that only process the page itself.
 
+## Agent-readable Markdown
+
+`tools/build_markdown.py` generates the `/llms.txt` index according to the
+[llms.txt v2.1 proposal](https://llmstxt.org/), together with clean Markdown
+representations at `index.md` in each page directory. The index lists the
+profile, publication sections, courses, data exports and external profiles.
+Every HTML page advertises its Markdown representation using `rel="alternate"`
+and the site index using `rel="describedby"`. These files are fetched on demand.
+
 ## CI
 
 Two GitHub Actions workflows:

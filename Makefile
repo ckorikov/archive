@@ -50,7 +50,7 @@ favicon:
 	$(UV_RUN) $(TOOLS_DIR)/favicon.py --output $(SITE_DIR)/static
 
 # Incremental build via stamp file
-$(CONTENT_STAMP): $(PUBLICATIONS) $(CONFIG) $(TOOLS_DIR)/generate.py $(TOOLS_DIR)/build_schema.py $(TOOLS_DIR)/models.py $(TOOLS_DIR)/validate.py $(TOOLS_DIR)/uv.lock $(SITE_DIR)/hugo.toml Makefile
+$(CONTENT_STAMP): $(PUBLICATIONS) $(CONFIG) $(TOOLS_DIR)/generate.py $(TOOLS_DIR)/build_schema.py $(TOOLS_DIR)/build_markdown.py $(TOOLS_DIR)/models.py $(TOOLS_DIR)/validate.py $(TOOLS_DIR)/uv.lock $(SITE_DIR)/hugo.toml Makefile
 	$(MAKE) generate
 	touch $@
 

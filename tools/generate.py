@@ -2,7 +2,6 @@
 """Generate Hugo content from publications.json + archive.yaml."""
 
 import logging
-import re
 import tomllib
 from datetime import date
 from pathlib import Path
@@ -11,11 +10,19 @@ from typing import Any
 import click
 import yaml
 
+from build_markdown import (
+    build_about_markdown,
+    build_course_markdown,
+    build_index_markdown,
+    build_section_markdown,
+    build_teaching_markdown,
+)
+from build_markdown import build_llms_txt as build_llms_txt
+from build_markdown import quote_block as quote_block
+from build_markdown import strip_shortcodes as strip_shortcodes
 from build_schema import SchemaCatalog
 from models import (
-    RESEARCH_TYPES,
     ArchiveConfig,
-    Contacts,
     Course,
     Publication,
     PublicationsData,
@@ -33,27 +40,6 @@ DEFAULT_DATE = date(1990, 3, 25)
 # (year, date sort key, frontmatter item) — input to year_groups()
 type YearEntry = tuple[int, tuple[int, int, int], dict]
 YAML_DUMPER = getattr(yaml, "CSafeDumper", yaml.SafeDumper)
-SHORTCODE = re.compile(r"\{\{<(.*?)>\}\}", re.DOTALL)
-
-
-def strip_shortcodes(text: str) -> str:
-    """Replace Hugo shortcodes like {{< logo "k" "Label" >}} with their label.
-
-    Treats the last quoted argument as the human-readable label. Used to
-    sanitize bio text destined for plain-text outputs (llms.txt, ai.txt).
-    """
-    return SHORTCODE.sub(lambda m: shortcode_label(m.group(1)), text)
-
-
-def shortcode_label(args: str) -> str:
-    """Return the last quoted argument of a shortcode, or '' if none."""
-    parts = args.split('"')
-    return parts[-2] if len(parts) >= 3 else ""
-
-
-def quote_block(text: str) -> str:
-    """Prefix every line with '> ' for a markdown blockquote."""
-    return "\n".join(f"> {line}" if line else ">" for line in text.splitlines())
 
 
 def latest_pub_date(publications: list[Publication]) -> date:
@@ -98,6 +84,8 @@ def pub_to_item(pub: Publication, config: ArchiveConfig) -> dict:
         "authors": authors,
         "tags": tags,
     }
+    if pub.doi:
+        item["doi"] = pub.doi
     if pub.license and pub.type == "computerProgram":
         item["license"] = pub.license
     if pub.pdf:
@@ -330,6 +318,7 @@ def generate_index(
             include_catalog=True,
         ),
     }
+    data["markdown_text"] = build_index_markdown(data, schema.base_url)
     write_frontmatter(content_dir / "_index.md", data)
 
     counts = ", ".join(f"{g['name']}: {sum(len(y['items']) for y in g['items'])}" for g in groups_data)
@@ -360,6 +349,7 @@ def generate_section(
         ),
     }
 
+    data["markdown_text"] = build_section_markdown(data, schema.base_url, section.path)
     write_frontmatter(content_dir / clean_path / "_index.md", data)
     log.info(f"Generated {clean_path}/_index.md ({len(publications)} publications)")
 
@@ -384,6 +374,7 @@ def generate_course_page(
         "schema_json": schema.course_page(course),
     }
     page_data = with_description(course_data, course, config)
+    page_data["markdown_text"] = build_course_markdown(page_data, schema.base_url)
     write_frontmatter(teaching_dir / f"{course.slug}.md", page_data)
 
 
@@ -420,6 +411,7 @@ def generate_teaching(
             extra_nodes=[schema.publication_node(lecture) for course in courses for lecture in course.lectures],
         ),
     }
+    data["markdown_text"] = build_teaching_markdown(data, schema.base_url)
     write_frontmatter(teaching_dir / "_index.md", data)
     log.info(f"Generated teaching/_index.md ({len(courses)} courses)")
 
@@ -452,7 +444,7 @@ def group_by_school(courses: list[Course], config: ArchiveConfig) -> list[dict]:
 PERSON_FIELDS = {"works_for", "affiliations", "knows_about", "alternate_names"}
 
 
-def generate_about(content_dir: Path, config: ArchiveConfig) -> None:
+def generate_about(content_dir: Path, config: ArchiveConfig, base_url: str | None = None) -> None:
     """Generate about page with contacts."""
     about_path = content_dir / "about" / "_index.md"
 
@@ -470,110 +462,10 @@ def generate_about(content_dir: Path, config: ArchiveConfig) -> None:
     person = config.site.model_dump(include=PERSON_FIELDS, exclude_none=True)
     data.update({key: value for key, value in person.items() if value})
     bio = config.site.bio or ""
+    if base_url:
+        data["markdown_text"] = build_about_markdown(config, base_url)
     write_frontmatter(about_path, data, content=bio)
     log.info("Generated about/_index.md")
-
-
-def format_contacts(contacts: Contacts | None) -> list[str]:
-    """Format contacts as markdown links."""
-    if not contacts:
-        return []
-    lines: list[str] = []
-    urls = {
-        "github": "https://github.com/{}",
-        "scholar": "https://scholar.google.com/citations?user={}",
-        "orcid": "https://orcid.org/{}",
-        "linkedin": "https://linkedin.com/in/{}",
-        "twitter": "https://x.com/{}",
-    }
-    for field, template in urls.items():
-        value = getattr(contacts, field, None)
-        if value:
-            lines.append(f"- [{field.title()}]({template.format(value)})")
-    if contacts.email:
-        lines.append(f"- Email: {contacts.email}")
-    return lines
-
-
-def build_llms_txt(
-    publications: list[Publication],
-    courses: list[Course],
-    config: ArchiveConfig,
-    base_url: str,
-) -> str:
-    """Build llms.txt content for LLM crawlers."""
-    contact_lines = format_contacts(config.site.contacts)
-    lines = [
-        *llms_header(config, compute_stats(publications, courses)),
-        *md_section("Pages", llms_pages(config, base_url)),
-        *md_section("Data", llms_data(base_url)),
-        *md_section("Research papers", llms_research(publications)),
-        *md_section("Courses", llms_courses(courses, base_url)),
-        *(md_section("Contacts", contact_lines) if contact_lines else []),
-        "",
-    ]
-    return "\n".join(lines)
-
-
-def md_section(heading: str, lines: list[str]) -> list[str]:
-    """Return a '## heading' markdown section, preceded by a blank line."""
-    return ["", f"## {heading}", "", *lines]
-
-
-def llms_header(config: ArchiveConfig, stats: dict) -> list[str]:
-    """Return the llms.txt title and bio/stats blockquote."""
-    bio = strip_shortcodes(config.site.bio or "")
-    return [
-        f"# {config.site.author} — Archive",
-        "",
-        quote_block(bio),
-        f"> {stats['papers']} papers, {stats['courses']} courses, {stats['year_start']}–{stats['year_end']}.",
-    ]
-
-
-def llms_pages(config: ArchiveConfig, base_url: str) -> list[str]:
-    """Return links to site sections and the about page."""
-    sections = [f"- [{s.label}]({base_url + s.path})" for s in config.sections]
-    return [*sections, f"- [About]({base_url}/about/)"]
-
-
-def llms_data(base_url: str) -> list[str]:
-    """Return links to machine-readable site data."""
-    return [
-        f"- [publications.json]({base_url}/data/publications.json): "
-        "Machine-readable catalog of all publications (JSON)",
-        f"- [RSS feed]({base_url}/index.xml)",
-        f"- [Sitemap]({base_url}/sitemap.xml)",
-    ]
-
-
-def llms_research(publications: list[Publication]) -> list[str]:
-    """Return research papers (no lectures), newest first."""
-    research = sorted(
-        [p for p in publications if not p.is_lecture and p.pub_type in RESEARCH_TYPES],
-        key=lambda p: p.date_sort_key,
-        reverse=True,
-    )
-    lines = []
-    for pub in research:
-        authors = ", ".join(str(a) for a in pub.authors if str(a))
-        url = pub.reference_url
-        title = f"[{pub.title}]({url})" if url else pub.title
-        citation = f"{authors} ({pub.year})"
-        if pub.doi:
-            citation += f". DOI: {pub.doi}"
-        lines.append(f"- {title}: {citation}")
-    return lines
-
-
-def llms_courses(courses: list[Course], base_url: str) -> list[str]:
-    """Return course page links with school, year and lecture count."""
-    lines = []
-    for course in courses:
-        url = f"{base_url}/teaching/{course.slug}/"
-        details = f"{course.school}, {course.year}, {len(course.lectures)} lectures"
-        lines.append(f"- [{course.name}]({url}): {details}")
-    return lines
 
 
 def read_base_url(site_dir: Path) -> str:
@@ -595,7 +487,7 @@ def generate_all(
     schema = SchemaCatalog(read_base_url(content_dir.parent), config, publications, courses)
     generate_index(content_dir, publications, courses, config, schema)
     generate_sections(content_dir, publications, courses, config, schema)
-    generate_about(content_dir, config)  # not in nav
+    generate_about(content_dir, config, schema.base_url)  # not in nav
     write_llms_txt(content_dir.parent, publications, courses, config)
 
 
