@@ -1,5 +1,11 @@
 site:
   author: "Constantine Korikov"
+  alternate_names:
+    - "Constantine C. Korikov"
+    - "C. C. Korikov"
+    - "C C Korikov"
+    - "Константин Кориков"
+    - "К. К. Кориков"
   job_title: "Researcher and educator"
   bio: |-
     {{< logo "huawei" "Huawei" >}}, {{< logo "mipt" "MIPT" >}},

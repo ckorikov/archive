@@ -309,6 +309,7 @@ class SiteConfig(BaseModel):
     """Site configuration."""
 
     author: str
+    alternate_names: list[str] = Field(default_factory=list)
     job_title: str | None = None
     bio: str | None = None
     contacts: Contacts | None = None
