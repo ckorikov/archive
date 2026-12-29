@@ -101,10 +101,14 @@ def test_life_weeks_and_date_parameters(page: Page) -> None:
     expect(page.locator(".life-week").nth(2)).to_have_class("life-week is-current")
     expect(page.locator(".life-week").nth(3)).to_have_class("life-week")
     expect(page.locator('input[name="start"]')).to_have_value("2000-01-01")
-    page.locator('input[name="current"]').fill("2000-01-22")
+    expect(page.locator('input[name="current"]')).to_have_count(0)
+    today = page.evaluate("new Date().toLocaleDateString('sv-SE')")
+    page.locator('input[name="start"]').fill(today)
     page.get_by_role("button", name="Show").click()
-    expect(page.locator(".life-week.is-past")).to_have_count(3)
-    assert "current=2000-01-22" in page.url
+    expect(page.locator(".life-week").first).to_have_class("life-week is-current")
+    expect(page.locator(".life-week.is-past")).to_have_count(0)
+    assert f"start={today}" in page.url
+    assert "current=" not in page.url
 
 
 def test_life_reduced_motion_and_invalid_date(page: Page) -> None:

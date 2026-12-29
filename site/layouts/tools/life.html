@@ -5,10 +5,6 @@
         Start date
         <input type="date" name="start" required>
     </label>
-    <label>
-        Current date
-        <input type="date" name="current" required>
-    </label>
     <button type="submit">Show</button>
 </form>
 <p id="life-status" class="life-status" role="status"></p>
@@ -84,10 +80,10 @@
     import { lifeWeeks, today } from "{{ .RelPermalink }}";
 
     const params = new URLSearchParams(location.search);
-    const start = params.get("start") ?? today();
-    const current = params.get("current") ?? today();
+    const localToday = today();
+    const start = params.get("start") ?? localToday;
+    const current = params.get("current") ?? localToday;
     document.querySelector('[name="start"]').value = start;
-    document.querySelector('[name="current"]').value = current;
     const status = document.getElementById("life-status");
     const grid = document.getElementById("life-grid");
 
