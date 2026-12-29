@@ -117,6 +117,33 @@ def test_life_weeks_and_date_parameters(page: Page) -> None:
     expect(page.locator(".life-week").nth(elapsed)).to_have_class("life-week is-current")
 
 
+@pytest.mark.parametrize(
+    "current,completed,future",
+    [
+        ("2090-03-18", 5216, 1),
+        ("2090-03-19", 5217, 0),
+        ("2090-03-25", 5217, 0),
+        ("2090-03-26", 5218, 0),
+        ("2090-04-01", 5218, 0),
+        ("2090-04-02", 5219, 0),
+        ("2090-11-19", 5252, 0),
+    ],
+)
+def test_life_extends_without_future_cells(
+    page: Page, current: str, completed: int, future: int
+) -> None:
+    page.goto(BASE_URL + f"/tools/life/?current={current}")
+    weeks = page.locator(".life-week")
+    expect(weeks).to_have_count(completed + 1 + future)
+    expect(page.locator(".life-week.is-past")).to_have_count(completed)
+    expect(page.locator(".life-week:not(.is-past):not(.is-current)")).to_have_count(future)
+    expect(page.locator(".life-week.is-current")).to_have_count(1)
+    expect(weeks.nth(completed)).to_have_class("life-week is-current")
+    expect(weeks.nth(completed)).to_have_css("animation-name", "life-blink")
+    if future == 0:
+        expect(weeks.last).to_have_class("life-week is-current")
+
+
 def test_life_reduced_motion_and_invalid_date(page: Page) -> None:
     page.emulate_media(reduced_motion="reduce")
     page.goto(BASE_URL + "/tools/life/?start=2000-01-01&current=2000-01-15")
