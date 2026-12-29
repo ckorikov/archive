@@ -1,52 +1,15 @@
 {{ define "main" }}
 {{ partial "tool_header.html" . }}
-<form class="life-form" method="get">
-    <label>
-        Start date
-        <input type="date" name="start" required>
-    </label>
-    <button type="submit">Show</button>
-</form>
 <p id="life-status" class="life-status" role="status"></p>
-<div id="life-grid" class="life-grid" aria-hidden="true"></div>
+<div id="life-grid" class="life-grid" role="img" aria-hidden="true"></div>
 <noscript>Enable JavaScript to calculate the weeks.</noscript>
 <style>
-    .life-form {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: end;
-      gap: var(--space-md);
-      margin-bottom: var(--space-md);
-    }
-    .life-form label {
-      flex: 1 1 9rem;
-      display: grid;
-      gap: var(--space-xs);
-      color: var(--c-ink-medium);
-      font-size: var(--text-sm);
-    }
-    .life-form input,
-    .life-form button {
-      min-height: 44px;
-      min-width: 0;
-      padding: var(--space-xs) var(--space-sm);
-      border: 1px solid var(--c-ink-medium);
-      background: transparent;
-      color: var(--c-ink);
-      font: inherit;
-    }
-    .life-form button { cursor: pointer; }
-    .life-form input:focus-visible,
-    .life-form button:focus-visible {
-      outline: 2px solid var(--c-accent);
-      outline-offset: 2px;
-    }
     .life-status {
       color: var(--c-ink-medium);
       font-size: var(--text-sm);
       margin-bottom: var(--space-md);
-      font-variant-numeric: lining-nums tabular-nums;
     }
+    .life-status:empty { display: none; }
     .life-grid {
       display: grid;
       grid-template-columns: repeat(52, minmax(0, 1fr));
@@ -80,16 +43,14 @@
     import { lifeWeeks, today } from "{{ .RelPermalink }}";
 
     const params = new URLSearchParams(location.search);
-    const localToday = today();
-    const start = params.get("start") ?? localToday;
-    const current = params.get("current") ?? localToday;
-    document.querySelector('[name="start"]').value = start;
+    const start = params.get("start") ?? "1990-03-25";
+    const current = params.get("current") ?? today();
     const status = document.getElementById("life-status");
     const grid = document.getElementById("life-grid");
 
     try {
       const { elapsed, total, remaining } = lifeWeeks(start, current);
-      status.textContent = `${elapsed} weeks completed · Week ${elapsed + 1} of ${total} · ${remaining} weeks ahead`;
+      grid.setAttribute("aria-label", `Life in weeks: ${elapsed} completed, ${remaining} ahead, current week ${elapsed + 1}.`);
       const weeks = document.createDocumentFragment();
       for (let i = 0; i < total; i++) {
         const week = document.createElement("span");
@@ -99,6 +60,7 @@
         weeks.append(week);
       }
       grid.append(weeks);
+      grid.removeAttribute("aria-hidden");
     } catch (error) {
       status.textContent = error.message;
     }

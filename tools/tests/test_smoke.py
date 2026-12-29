@@ -100,15 +100,21 @@ def test_life_weeks_and_date_parameters(page: Page) -> None:
     expect(page.locator(".life-week.is-current")).to_have_count(1)
     expect(page.locator(".life-week").nth(2)).to_have_class("life-week is-current")
     expect(page.locator(".life-week").nth(3)).to_have_class("life-week")
-    expect(page.locator('input[name="start"]')).to_have_value("2000-01-01")
-    expect(page.locator('input[name="current"]')).to_have_count(0)
-    today = page.evaluate("new Date().toLocaleDateString('sv-SE')")
-    page.locator('input[name="start"]').fill(today)
-    page.get_by_role("button", name="Show").click()
+    expect(page.locator("#life-status")).to_be_hidden()
+    expect(page.locator("main input")).to_have_count(0)
+    page.goto(BASE_URL + "/tools/life/?current=1990-03-25")
     expect(page.locator(".life-week").first).to_have_class("life-week is-current")
     expect(page.locator(".life-week.is-past")).to_have_count(0)
-    assert f"start={today}" in page.url
-    assert "current=" not in page.url
+    page.goto(BASE_URL + "/tools/life/")
+    elapsed = page.evaluate(
+        """() => {
+            const now = new Date();
+            const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+            return Math.floor((today - Date.UTC(1990, 2, 25)) / (7 * 86400000));
+        }"""
+    )
+    expect(page.locator(".life-week.is-past")).to_have_count(elapsed)
+    expect(page.locator(".life-week").nth(elapsed)).to_have_class("life-week is-current")
 
 
 def test_life_reduced_motion_and_invalid_date(page: Page) -> None:
