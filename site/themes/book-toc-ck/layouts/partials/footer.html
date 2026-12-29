@@ -1,1 +1,2 @@
 © {{ now.Year }} · <a href="/tools/">tools</a>
+{{- with (site.GetPage "/").Params.schema_json }} · <a id="dataset" href="/data/publications.json">data</a>{{ end }}

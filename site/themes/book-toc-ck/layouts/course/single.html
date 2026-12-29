@@ -1,5 +1,5 @@
 {{ define "main" }}
-  <div class="course-header">
+  <div class="course-header" id="course">
     <h1 class="course-header__title">{{ .Title }}</h1>
 
     {{- $meta := slice -}}
@@ -38,6 +38,7 @@
         {{- end -}}
 
         {{- partial "lecture_link.html" (dict
+          "id" $lecture.id
           "num" (add $i 1)
           "title" $lecture.title
           "url" $lecture.url

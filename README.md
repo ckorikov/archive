@@ -24,6 +24,25 @@ are represented by `null`. An openly accessible preprint does not imply that
 its published version is openly accessible. The `artifacts` array preserves
 source record IDs and identifiers for merged related records.
 
+## Schema.org
+
+The generator (`tools/build_schema.py`) builds page-specific JSON-LD from the
+same publication and course records used for HTML. The Hugo theme emits shared
+`Person` and `WebSite` identities, a `ProfilePage` for About, `CollectionPage`
+and `ItemList` for archive sections, and linked `Course` and `LearningResource`
+entities on course pages. Scientific works and software have their own types.
+Stable publication IDs point to HTML anchors, and the catalog is described as
+a `Dataset` with a JSON download. Author aliases in `archive.yaml` link known
+name variants to the same profile. Full abstracts remain in the linked catalog.
+HTML contains a compact JSON-LD graph, and each page links to its detailed
+`schema.jsonld` representation using `rel="alternate"` and
+`type="application/ld+json"`. The external graph
+is fetched only by clients that request it. The inline teaching index lists
+courses; lecture metadata is available in the detailed JSON-LD and individual
+course pages. GitHub Pages serves static resources without configurable HTTP
+Link headers, so the HTML link permits explicit discovery while the embedded
+graph remains available to crawlers that only process the page itself.
+
 ## CI
 
 Two GitHub Actions workflows:

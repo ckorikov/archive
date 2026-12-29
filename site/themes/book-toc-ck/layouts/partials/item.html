@@ -16,7 +16,7 @@
 {{- $title_lang := cond (findRE $cyr .title 1 | len | gt 1 | not) "ru" "" -}}
 {{- $authors := .authors | default slice -}}
 {{- $authors_lang := cond (findRE $cyr (delimit $authors ", ") 1 | len | gt 1 | not) "ru" "" -}}
-<div class="item">
+<div class="item"{{ with .id }} id="publication-{{ . }}"{{ end }}>
     <a href="{{ .url | default "#" }}"
        class="item__title"
        {{ with $title_lang }}

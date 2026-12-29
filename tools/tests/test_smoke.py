@@ -91,3 +91,80 @@ def test_kbd_fields_keep_min_height(page: Page) -> None:
     page.locator("#kbd-en").evaluate("el => el.style.height = '0px'")
     expect(page.locator("#kbd-ru")).not_to_have_js_property("offsetHeight", 0)
     assert page.locator("#kbd-en").evaluate("el => el.offsetHeight") > 40
+
+
+def test_schema_graph_links_visible_entities(page: Page) -> None:
+    import json
+
+    page.goto(BASE_URL + "/")
+    graph = json.loads(page.locator('script[type="application/ld+json"]').text_content())["@graph"]
+    nodes = {node["@id"]: node for node in graph}
+    assert len(nodes) == len(graph)
+    listing = next(node for node in graph if node["@type"] == "ItemList")
+    assert listing["numberOfItems"] == page.locator(".item").count()
+    for entry in listing["itemListElement"]:
+        node = nodes[entry["item"]["@id"]]
+        if "#publication-" in node["@id"]:
+            expect(page.locator(f"#{node['@id'].split('#')[1]}")).to_have_count(1)
+    person = next(node for node in graph if node["@type"] == "Person")
+    assert person["identifier"]["propertyID"] == "ORCID"
+    dataset = next(node for node in graph if node["@type"] == "Dataset")
+    assert dataset["distribution"]["encodingFormat"] == "application/json"
+    expect(page.locator("#dataset")).to_have_attribute("href", "/data/publications.json")
+
+
+def test_schema_profile_and_course(page: Page) -> None:
+    import json
+
+    page.goto(BASE_URL + "/about/")
+    graph = json.loads(page.locator('script[type="application/ld+json"]').text_content())["@graph"]
+    person = next(node for node in graph if node["@type"] == "Person")
+    profile = next(node for node in graph if node["@type"] == "ProfilePage")
+    assert profile["mainEntity"] == {"@id": person["@id"]}
+    page.goto(BASE_URL + "/teaching/2026-mipt-effective-ai-2026/")
+    graph = json.loads(page.locator('script[type="application/ld+json"]').text_content())["@graph"]
+    course = next(node for node in graph if node["@type"] == "Course")
+    lectures = [node for node in graph if "LearningResource" in node["@type"]]
+    assert len(lectures) == page.locator(".syllabus .lecture").count()
+    assert course["hasPart"] == [{"@id": node["@id"]} for node in lectures]
+    for lecture in lectures:
+        expect(page.locator(f"#{lecture['@id'].split('#')[1]}")).to_have_count(1)
+        assert lecture["isPartOf"] == {"@id": course["@id"]}
+
+
+def test_full_schema_is_discoverable_but_not_loaded_automatically(page: Page) -> None:
+    import json
+    from urllib.parse import urlsplit
+
+    requests: list[str] = []
+    page.on("request", lambda request: requests.append(urlsplit(request.url).path))
+    page.goto(BASE_URL + "/", wait_until="networkidle")
+    link = page.locator('link[rel="alternate"][type="application/ld+json"]')
+    href = link.get_attribute("href")
+    assert href == "/schema.jsonld"
+    assert href not in requests
+    inline = json.loads(page.locator('script[type="application/ld+json"]').text_content())["@graph"]
+    response = page.request.get(BASE_URL + href)
+    assert response.ok
+    assert "application/ld+json" in response.headers["content-type"]
+    full = response.json()["@graph"]
+    assert {node["@id"] for node in inline} <= {node["@id"] for node in full}
+    assert any(node.get("identifier") for node in full if node["@type"] == "ScholarlyArticle")
+    assert all("identifier" not in node for node in inline if node["@type"] == "ScholarlyArticle")
+
+
+def test_teaching_index_links_to_optional_lecture_graph(page: Page) -> None:
+    import json
+
+    page.goto(BASE_URL + "/teaching/")
+    inline = json.loads(page.locator('script[type="application/ld+json"]').text_content())["@graph"]
+    assert len([node for node in inline if node["@type"] == "Course"]) == page.locator(".course").count()
+    assert not any("LearningResource" in node["@type"] for node in inline)
+    href = page.locator('link[rel="alternate"][type="application/ld+json"]').get_attribute("href")
+    response = page.request.get(BASE_URL + href)
+    assert response.ok
+    assert "application/ld+json" in response.headers["content-type"]
+    full = response.json()["@graph"]
+    lectures = [node for node in full if "LearningResource" in node["@type"]]
+    assert len(lectures) == page.locator(".lecture").count()
+    assert all("datePublished" in lecture and "identifier" in lecture for lecture in lectures)

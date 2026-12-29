@@ -22,6 +22,22 @@ enableRobotsTxt = true
   apple_touch_icon = "/apple-touch-icon.png"
   manifest = "/site.webmanifest"
 
+# Full JSON-LD is published as an optional machine-readable representation.
+[mediaTypes.'application/ld+json']
+  suffixes = ['jsonld']
+
+[outputFormats.Schema]
+  mediaType = 'application/ld+json'
+  baseName = 'schema'
+  isPlainText = true
+  rel = 'alternate'
+  permalinkable = false
+
+[outputs]
+  home = ['HTML', 'RSS', 'Schema']
+  section = ['HTML', 'RSS', 'Schema']
+  page = ['HTML', 'Schema']
+
 # Hand-written pages (tools) live outside the generated content/ dir.
 # An explicit content mount replaces the default, so content/ is listed too.
 [[module.mounts]]

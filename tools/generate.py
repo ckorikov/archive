@@ -11,6 +11,7 @@ from typing import Any
 import click
 import yaml
 
+from build_schema import SchemaCatalog
 from models import (
     RESEARCH_TYPES,
     ArchiveConfig,
@@ -91,6 +92,7 @@ def pub_to_item(pub: Publication, config: ArchiveConfig) -> dict:
     authors = [config.normalize(str(a)) for a in pub.authors if str(a)]
     tags = curate_tags(pub.tags, config)
     item = {
+        "id": pub.id,
         "title": pub.title,
         "url": pub.reference_url or "",
         "authors": authors,
@@ -119,7 +121,7 @@ def course_to_item(course: Course, config: ArchiveConfig) -> dict:
 
 def lecture_to_item(lec: Publication) -> dict:
     """Convert lecture publication to item dict."""
-    item = {"title": lec.title, "url": lec.reference_url or ""}
+    item = {"id": lec.id, "title": lec.title, "url": lec.reference_url or ""}
     if lec.pdf:
         item["pdf"] = lec.pdf
     return item
@@ -306,6 +308,7 @@ def generate_index(
     publications: list[Publication],
     courses: list[Course],
     config: ArchiveConfig,
+    schema: SchemaCatalog,
 ) -> None:
     """Generate main index page with groups, stats, and nav."""
     standalone = filter_publications(publications, config, has_course=False)
@@ -319,6 +322,13 @@ def generate_index(
         "stats": compute_stats(publications, courses),
         "nav": nav_items,
         "groups": groups_data,
+        "schema_base_url": schema.base_url,
+        "schema_json": schema.listing(
+            "/",
+            "Publications",
+            [schema.node_for_item(item) for group in groups_data for year in group["items"] for item in year["items"]],
+            include_catalog=True,
+        ),
     }
     write_frontmatter(content_dir / "_index.md", data)
 
@@ -331,18 +341,23 @@ def generate_section(
     section: Section,
     publications: list[Publication],
     config: ArchiveConfig,
+    schema: SchemaCatalog,
 ) -> None:
     """Generate a section index page with grouped publications."""
     clean_path = section.path.strip("/")
     if not clean_path:
         return
 
+    groups = group_pubs_by_year(publications, config)
     data = {
         "title": section.label,
         "type": "publications",
         "date": latest_pub_date(publications),
         "publications_count": len(publications),
-        "items": group_pubs_by_year(publications, config),
+        "items": groups,
+        "schema_json": schema.listing(
+            section.path, section.label, [schema.node_for_item(item) for group in groups for item in group["items"]]
+        ),
     }
 
     write_frontmatter(content_dir / clean_path / "_index.md", data)
@@ -353,6 +368,7 @@ def generate_course_page(
     teaching_dir: Path,
     course: Course,
     config: ArchiveConfig,
+    schema: SchemaCatalog,
 ) -> None:
     """Generate individual course page."""
     course_data: dict = {
@@ -365,6 +381,7 @@ def generate_course_page(
         "year": course.year,
         "lectures_count": len(course.lectures),
         "lectures": [sectioned_lecture_item(lec, config) for lec in course.lectures],
+        "schema_json": schema.course_page(course),
     }
     page_data = with_description(course_data, course, config)
     write_frontmatter(teaching_dir / f"{course.slug}.md", page_data)
@@ -380,23 +397,35 @@ def generate_teaching(
     content_dir: Path,
     courses: list[Course],
     config: ArchiveConfig,
+    schema: SchemaCatalog,
 ) -> None:
     """Generate teaching section with course pages."""
     teaching_dir = content_dir / "teaching"
     all_lectures = [lec for c in courses for lec in c.lectures]
+    schools = group_by_school(courses, config)
     data = {
         "title": "Teaching",
         "layout": "teaching/list",
         "date": latest_pub_date(all_lectures),
         "courses_count": len(courses),
-        "schools": group_by_school(courses, config),
+        "schools": schools,
+        "schema_json": schema.listing(
+            "/teaching/",
+            "Teaching",
+            [
+                schema.course_node(schema.by_slug[card["slug"]], include_lectures=True)
+                for school in schools
+                for card in school["courses"]
+            ],
+            extra_nodes=[schema.publication_node(lecture) for course in courses for lecture in course.lectures],
+        ),
     }
     write_frontmatter(teaching_dir / "_index.md", data)
     log.info(f"Generated teaching/_index.md ({len(courses)} courses)")
 
     # Individual course pages
     for course in courses:
-        generate_course_page(teaching_dir, course, config)
+        generate_course_page(teaching_dir, course, config, schema)
 
     log.info(f"Generated {len(courses)} course pages")
 
@@ -420,7 +449,7 @@ def group_by_school(courses: list[Course], config: ArchiveConfig) -> list[dict]:
 
 
 # SiteConfig fields passed to the about page for the Person JSON-LD
-PERSON_FIELDS = {"works_for", "affiliations", "knows_about"}
+PERSON_FIELDS = {"works_for", "affiliations", "knows_about", "alternate_names"}
 
 
 def generate_about(content_dir: Path, config: ArchiveConfig) -> None:
@@ -453,6 +482,7 @@ def format_contacts(contacts: Contacts | None) -> list[str]:
     urls = {
         "github": "https://github.com/{}",
         "scholar": "https://scholar.google.com/citations?user={}",
+        "orcid": "https://orcid.org/{}",
         "linkedin": "https://linkedin.com/in/{}",
         "twitter": "https://x.com/{}",
     }
@@ -562,8 +592,9 @@ def generate_all(
     content_dir.mkdir(parents=True, exist_ok=True)
     courses = compute_courses(publications, config)
 
-    generate_index(content_dir, publications, courses, config)
-    generate_sections(content_dir, publications, courses, config)
+    schema = SchemaCatalog(read_base_url(content_dir.parent), config, publications, courses)
+    generate_index(content_dir, publications, courses, config, schema)
+    generate_sections(content_dir, publications, courses, config, schema)
     generate_about(content_dir, config)  # not in nav
     write_llms_txt(content_dir.parent, publications, courses, config)
 
@@ -573,16 +604,17 @@ def generate_sections(
     publications: list[Publication],
     courses: list[Course],
     config: ArchiveConfig,
+    schema: SchemaCatalog,
 ) -> None:
     """Generate every non-root section; the course section becomes Teaching."""
     for section in config.sections:
         if section.path == "/":
             continue
         if section.filter and section.filter.has_course:
-            generate_teaching(content_dir, courses, config)
+            generate_teaching(content_dir, courses, config, schema)
             continue
         section_pubs = section_publications(section, publications, config)
-        generate_section(content_dir, section, section_pubs, config)
+        generate_section(content_dir, section, section_pubs, config, schema)
 
 
 def section_publications(

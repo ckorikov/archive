@@ -1,0 +1,78 @@
+{{- /* Common entities and page-specific JSON-LD generated from the catalog. */ -}}
+{{- $base := strings.TrimSuffix "/" site.BaseURL -}}
+{{- with site.GetPage "/" -}}
+{{- with .Params.schema_base_url }}{{ $base = . }}{{ end -}}
+{{- end -}}
+{{- $personID := printf "%s/about/#person" $base -}}
+{{- $websiteID := printf "%s/#website" $base -}}
+{{- $author := site.Params.author | default site.Title -}}
+{{- $contacts := dict -}}
+{{- $jobTitle := "" -}}
+{{- $about := dict -}}
+{{- with site.GetPage "/about" -}}
+{{- with .Params.contacts }}{{ $contacts = . }}{{ end -}}
+{{- with .Params.job_title }}{{ $jobTitle = . }}{{ end -}}
+{{- $about = .Params -}}
+{{- end -}}
+{{- $sameAs := slice -}}
+{{- with index $contacts "github" -}}
+{{- $sameAs = $sameAs | append (printf "https://github.com/%s" .) -}}
+{{- end -}}
+{{- with index $contacts "scholar" -}}
+{{- $sameAs = $sameAs | append (printf "https://scholar.google.com/citations?user=%s" .) -}}
+{{- end -}}
+{{- with index $contacts "orcid" -}}
+{{- $sameAs = $sameAs | append (printf "https://orcid.org/%s" .) -}}
+{{- end -}}
+{{- with index $contacts "twitter" -}}
+{{- $sameAs = $sameAs | append (printf "https://x.com/%s" .) -}}
+{{- end -}}
+{{- with index $contacts "linkedin" -}}
+{{- $sameAs = $sameAs | append (printf "https://linkedin.com/in/%s" .) -}}
+{{- end -}}
+{{- $person := dict
+"@type" "Person"
+"@id" $personID
+"name" $author
+"url" (printf "%s/about/" $base)
+-}}
+{{- with $jobTitle }}{{ $person = merge $person (dict "jobTitle" .) }}{{ end -}}
+{{- if $sameAs }}{{ $person = merge $person (dict "sameAs" $sameAs) }}{{ end -}}
+{{- with index $contacts "orcid" }}{{ $person = merge $person (dict "identifier" (dict "@type" "PropertyValue" "propertyID" "ORCID" "value" .)) }}{{ end -}}
+{{- with index $about "alternate_names" }}{{ $person = merge $person (dict "alternateName" .) }}{{ end -}}
+{{- /* Organizations: works_for -> worksFor, affiliations -> affiliation */ -}}
+{{- range $param, $prop := dict "works_for" "worksFor" "affiliations" "affiliation" -}}
+{{- with index $about $param -}}
+{{- $orgs := slice -}}
+{{- range . -}}
+{{- $org := dict "@type" "Organization" "name" .name -}}
+{{- with .url }}{{ $org = merge $org (dict "@id" . "url" .) }}{{ end -}}
+{{- $orgs = $orgs | append $org -}}
+{{- end -}}
+{{- $person = merge $person (dict $prop $orgs) -}}
+{{- end -}}
+{{- end -}}
+{{- with index $about "knows_about" }}{{ $person = merge $person (dict "knowsAbout" .) }}{{ end -}}
+
+{{- $website := dict
+"@type" "WebSite"
+"@id" $websiteID
+"url" (printf "%s/" $base)
+"name" site.Title
+"description" site.Params.description
+"author" (dict "@id" $personID)
+-}}
+{{- $graph := slice $person $website -}}
+{{- with .Params.schema_json -}}
+  {{- range transform.Unmarshal . -}}
+    {{- $graph = $graph | append . -}}
+  {{- end -}}
+{{- else -}}
+  {{- $pageURL := printf "%s%s" $base .RelPermalink -}}
+  {{- $page := dict "@type" "WebPage" "@id" (printf "%s#webpage" $pageURL) "url" $pageURL "name" .Title "isPartOf" (dict "@id" $websiteID) -}}
+  {{- if eq .Type "about" -}}
+    {{- $page = merge $page (dict "@type" "ProfilePage" "mainEntity" (dict "@id" $personID)) -}}
+  {{- end -}}
+  {{- $graph = $graph | append $page -}}
+{{- end -}}
+{{- return $graph -}}

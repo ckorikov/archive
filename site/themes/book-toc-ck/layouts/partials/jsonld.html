@@ -1,62 +1,28 @@
-{{- /*
-  JSON-LD structured data.
-  Always emits Person (sameAs from About contacts; worksFor, affiliation,
-  knowsAbout from About params generated from archive.yaml).
-  Adds WebSite on the home page.
-*/ -}}
-{{- $author := site.Params.author | default site.Title -}}
-{{- $contacts := dict -}}
-{{- $jobTitle := "" -}}
-{{- $about := dict -}}
-{{- with site.GetPage "/about" -}}
-{{- with .Params.contacts }}{{ $contacts = . }}{{ end -}}
-{{- with .Params.job_title }}{{ $jobTitle = . }}{{ end -}}
-{{- $about = .Params -}}
-{{- end -}}
-{{- $sameAs := slice -}}
-{{- with index $contacts "github" -}}
-{{- $sameAs = $sameAs | append (printf "https://github.com/%s" .) -}}
-{{- end -}}
-{{- with index $contacts "scholar" -}}
-{{- $sameAs = $sameAs | append (printf "https://scholar.google.com/citations?user=%s" .) -}}
-{{- end -}}
-{{- with index $contacts "orcid" -}}
-{{- $sameAs = $sameAs | append (printf "https://orcid.org/%s" .) -}}
-{{- end -}}
-{{- with index $contacts "linkedin" -}}
-{{- $sameAs = $sameAs | append (printf "https://linkedin.com/in/%s" .) -}}
-{{- end -}}
-{{- $person := dict
-"@type" "Person"
-"name" $author
-"url" site.BaseURL
--}}
-{{- with $jobTitle }}{{ $person = merge $person (dict "jobTitle" .) }}{{ end -}}
-{{- if $sameAs }}{{ $person = merge $person (dict "sameAs" $sameAs) }}{{ end -}}
-{{- /* Organizations: works_for -> worksFor, affiliations -> affiliation */ -}}
-{{- range $param, $prop := dict "works_for" "worksFor" "affiliations" "affiliation" -}}
-{{- with index $about $param -}}
-{{- $orgs := slice -}}
-{{- range . -}}
-{{- $org := dict "@type" "Organization" "name" .name -}}
-{{- with .url }}{{ $org = merge $org (dict "url" .) }}{{ end -}}
-{{- $orgs = $orgs | append $org -}}
-{{- end -}}
-{{- $person = merge $person (dict $prop $orgs) -}}
-{{- end -}}
-{{- end -}}
-{{- with index $about "knows_about" }}{{ $person = merge $person (dict "knowsAbout" .) }}{{ end -}}
-{{- $graph := slice $person -}}
-{{- if .IsHome -}}
-{{- $website := dict
-"@type" "WebSite"
-"url" site.BaseURL
-"name" site.Title
-"description" site.Params.description
-"author" (dict "@type" "Person" "name" $author)
--}}
-{{- $graph = $graph | append $website -}}
+{{- $graph := partial "jsonld_graph.html" . -}}
+{{- if .OutputFormats.Get "Schema" -}}
+  {{- $summary := slice -}}
+  {{- $teachingList := eq .Layout "teaching/list" -}}
+  {{- range $graph -}}
+    {{- $entity := . -}}
+    {{- if and $teachingList (in (index . "@id") "#publication-") -}}
+      {{- continue -}}
+    {{- end -}}
+    {{- if in (index . "@id") "#publication-" -}}
+      {{- $entity = dict "@id" (index . "@id") "@type" (index . "@type") "name" .name -}}
+      {{- with .url }}{{ $entity = merge $entity (dict "url" .) }}{{ end -}}
+      {{- with .learningResourceType -}}
+        {{- $entity = merge $entity (dict "learningResourceType" .) -}}
+      {{- end -}}
+      {{- if and .isPartOf .learningResourceType }}{{ $entity = merge $entity (dict "isPartOf" .isPartOf) }}{{ end -}}
+    {{- else if and $teachingList (eq (index . "@type") "Course") -}}
+      {{- $entity = dict "@id" (index . "@id") "@type" "Course" "name" .name "url" .url -}}
+      {{- with .provider }}{{ $entity = merge $entity (dict "provider" .) }}{{ end -}}
+      {{- with .temporalCoverage }}{{ $entity = merge $entity (dict "temporalCoverage" .) }}{{ end -}}
+    {{- end -}}
+    {{- $summary = $summary | append $entity -}}
+  {{- end -}}
+  {{- $graph = $summary -}}
 {{- end -}}
 <script type="application/ld+json">
-{{ jsonify (dict "indent" "  ") (dict "@context" "https://schema.org" "@graph" $graph) | safeJS }}
+{{ jsonify (dict "@context" "https://schema.org" "@graph" $graph) | safeJS }}
 </script>

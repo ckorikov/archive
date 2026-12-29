@@ -18,7 +18,7 @@
           {{- with .lectures }}
             <div class="course__lectures">
               {{- range . }}
-                <div class="lecture">
+                <div class="lecture"{{ with .id }} id="publication-{{ . }}"{{ end }}>
                   <a href="{{ .url | default "#" }}" class="lecture__title"{{ if hasPrefix (.url | default "") "http" }} target="_blank" rel="noopener"{{ end }}>{{ .title }}</a>
                 </div>
               {{- end }}
