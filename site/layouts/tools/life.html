@@ -1,0 +1,51 @@
+{{ define "main" }}
+{{ partial "tool_header.html" . }}
+<p id="life-status" class="life-status" role="status"></p>
+<div id="life-grid" class="life-grid" role="img" aria-hidden="true"></div>
+<noscript>Enable JavaScript to calculate the weeks.</noscript>
+<style>
+    .life-status {
+      color: var(--c-ink-medium);
+      font-size: var(--text-sm);
+      margin-bottom: var(--space-md);
+    }
+    .life-status:empty { display: none; }
+    .life-grid {
+      display: grid;
+      grid-template-columns: repeat(52, minmax(0, 1fr));
+      gap: 2px;
+    }
+    .life-week {
+      aspect-ratio: 1;
+      border: 1px solid var(--c-ink-medium);
+    }
+    .life-week.is-past {
+      background: var(--c-ink);
+      border-color: var(--c-ink);
+    }
+    .life-week.is-current {
+      background: var(--c-accent);
+      border-color: var(--c-accent);
+      animation: life-blink 1.5s ease-in-out infinite alternate;
+    }
+    @keyframes life-blink {
+      to { opacity: 0.2; }
+    }
+    @media (max-width: 540px) {
+      .life-grid { gap: 1px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .life-week.is-current { animation: none; }
+    }
+</style>
+{{- with .Resources.Get "life.js" | minify | fingerprint }}
+<script type="module">
+    import { renderLifeCalendar } from "{{ .RelPermalink }}";
+    renderLifeCalendar(
+      document.getElementById("life-grid"),
+      document.getElementById("life-status"),
+      location.search,
+    );
+</script>
+{{- end }}
+{{ end }}

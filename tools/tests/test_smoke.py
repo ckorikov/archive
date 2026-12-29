@@ -93,6 +93,96 @@ def test_kbd_fields_keep_min_height(page: Page) -> None:
     assert page.locator("#kbd-en").evaluate("el => el.offsetHeight") > 40
 
 
+def test_life_weeks_and_date_parameters(page: Page) -> None:
+    page.goto(BASE_URL + "/tools/life/?start=2000-01-01&current=2000-01-15")
+    expect(page.locator(".life-week")).to_have_count(5218)
+    expect(page.locator(".life-week.is-past")).to_have_count(2)
+    expect(page.locator(".life-week.is-current")).to_have_count(1)
+    expect(page.locator(".life-week").nth(2)).to_have_class("life-week is-current")
+    expect(page.locator(".life-week").nth(3)).to_have_class("life-week")
+    expect(page.locator("#life-status")).to_be_hidden()
+    expect(page.locator("main input")).to_have_count(0)
+    page.goto(BASE_URL + "/tools/life/?current=1990-03-25")
+    expect(page.locator(".life-week").first).to_have_class("life-week is-current")
+    expect(page.locator(".life-week.is-past")).to_have_count(0)
+    page.goto(BASE_URL + "/tools/life/")
+    elapsed = page.evaluate(
+        """() => {
+            const now = new Date();
+            const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+            return Math.floor((today - Date.UTC(1990, 2, 25)) / (7 * 86400000));
+        }"""
+    )
+    expect(page.locator(".life-week.is-past")).to_have_count(elapsed)
+    expect(page.locator(".life-week").nth(elapsed)).to_have_class("life-week is-current")
+
+
+@pytest.mark.parametrize(
+    "current,completed,future",
+    [
+        ("2090-03-18", 5216, 1),
+        ("2090-03-19", 5217, 0),
+        ("2090-03-25", 5217, 0),
+        ("2090-03-26", 5218, 0),
+        ("2090-04-01", 5218, 0),
+        ("2090-04-02", 5219, 0),
+        ("2090-11-19", 5252, 0),
+    ],
+)
+def test_life_extends_without_future_cells(
+    page: Page, current: str, completed: int, future: int
+) -> None:
+    page.goto(BASE_URL + f"/tools/life/?current={current}")
+    weeks = page.locator(".life-week")
+    expect(weeks).to_have_count(completed + 1 + future)
+    expect(page.locator(".life-week.is-past")).to_have_count(completed)
+    expect(page.locator(".life-week:not(.is-past):not(.is-current)")).to_have_count(future)
+    expect(page.locator(".life-week.is-current")).to_have_count(1)
+    expect(weeks.nth(completed)).to_have_class("life-week is-current")
+    expect(weeks.nth(completed)).to_have_css("animation-name", "life-blink")
+    if future == 0:
+        expect(weeks.last).to_have_class("life-week is-current")
+
+
+@pytest.mark.parametrize(
+    "year,month,day,completed,total_after",
+    [(2026, 11, 26, 1917, 5218), (2090, 2, 25, 5217, 5219)],
+)
+def test_life_updates_at_local_midnight(
+    page: Page, year: int, month: int, day: int, completed: int, total_after: int
+) -> None:
+    time = page.evaluate(
+        "([year, month, day]) => new Date(year, month, day, 23, 59).getTime() / 1000",
+        [year, month, day],
+    )
+    page.clock.install(time=time)
+    page.goto(BASE_URL + "/tools/life/")
+    expect(page.locator(".life-week.is-past")).to_have_count(completed)
+    page.clock.fast_forward(61_000)
+    expect(page.locator(".life-week.is-past")).to_have_count(completed + 1)
+    expect(page.locator(".life-week").nth(completed + 1)).to_have_class("life-week is-current")
+    expect(page.locator(".life-week")).to_have_count(total_after)
+
+
+def test_life_explicit_current_date_remains_fixed(page: Page) -> None:
+    time = page.evaluate("new Date(2026, 11, 26, 23, 59).getTime() / 1000")
+    page.clock.install(time=time)
+    page.goto(BASE_URL + "/tools/life/?current=2026-12-26")
+    expect(page.locator(".life-week.is-past")).to_have_count(1917)
+    page.clock.fast_forward(61_000)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.locator(".life-week.is-past")).to_have_count(1917)
+
+
+def test_life_reduced_motion_and_invalid_date(page: Page) -> None:
+    page.emulate_media(reduced_motion="reduce")
+    page.goto(BASE_URL + "/tools/life/?start=2000-01-01&current=2000-01-15")
+    expect(page.locator(".life-week.is-current")).to_have_css("animation-name", "none")
+    page.goto(BASE_URL + "/tools/life/?start=2000-01-01&current=1999-12-31")
+    expect(page.locator("#life-status")).to_contain_text("on or after")
+    expect(page.locator(".life-week")).to_have_count(0)
+
+
 def test_schema_graph_links_visible_entities(page: Page) -> None:
     import json
 
@@ -233,5 +323,6 @@ def test_rss_course_feed_and_undated_tool(page: Page) -> None:
     expect(page.locator('link[type="application/rss+xml"]')).to_have_count(0)
     response = page.request.get(BASE_URL + "/tools/index.xml")
     assert response.ok
-    [tool] = ET.fromstring(response.text()).findall("./channel/item")
-    assert tool.findtext("pubDate") is None
+    items = ET.fromstring(response.text()).findall("./channel/item")
+    assert {item.findtext("title") for item in items} == {"kbd", "life"}
+    assert all(item.findtext("pubDate") is None for item in items)

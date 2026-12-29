@@ -16,6 +16,7 @@ PAGES = [
     ("/about/", "about"),
     ("/tools/", "tools"),
     ("/tools/kbd/", "kbd"),
+    ("/tools/life/", "life"),
 ]
 
 
