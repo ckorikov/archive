@@ -8,6 +8,9 @@ UV_RUN := uv run --locked --project $(TOOLS_DIR)
 PUBLICATIONS := $(STATIC_DATA_DIR)/publications.json
 CONFIG := archive.yaml
 CONTENT_STAMP := $(CONTENT_DIR)/.stamp
+GENERATOR_SOURCES := $(addprefix $(TOOLS_DIR)/,generate.py build_schema.py build_markdown.py resolve_urls.py models.py validate.py uv.lock)
+GENERATED_CONTENT := $(addprefix $(CONTENT_DIR)/,$(shell cat $(CONTENT_STAMP) 2>/dev/null))
+GENERATED_FILES := $(CONTENT_DIR)/_index.md $(CONTENT_DIR)/about/_index.md $(GENERATED_CONTENT) $(SITE_DIR)/static/llms.txt $(SITE_DIR)/static/ai.txt
 
 .PHONY: all build deploy serve debug clean fetch validate generate favicon lint check format test test-js help
 
@@ -50,9 +53,14 @@ favicon:
 	$(UV_RUN) $(TOOLS_DIR)/favicon.py --output $(SITE_DIR)/static
 
 # Incremental build via stamp file
-$(CONTENT_STAMP): $(PUBLICATIONS) $(CONFIG) $(TOOLS_DIR)/generate.py $(TOOLS_DIR)/build_schema.py $(TOOLS_DIR)/build_markdown.py $(TOOLS_DIR)/resolve_urls.py $(TOOLS_DIR)/models.py $(TOOLS_DIR)/validate.py $(TOOLS_DIR)/uv.lock $(SITE_DIR)/hugo.toml Makefile
+# Recover any missing output even when the generation stamp is current.
+ifneq ($(sort $(wildcard $(GENERATED_FILES))),$(sort $(GENERATED_FILES)))
+.PHONY: regenerate-content
+$(CONTENT_STAMP): regenerate-content
+endif
+
+$(CONTENT_STAMP): $(PUBLICATIONS) $(CONFIG) $(GENERATOR_SOURCES) $(SITE_DIR)/hugo.toml Makefile
 	$(MAKE) generate
-	touch $@
 
 # Build to public/ for GitHub Pages
 build: $(CONTENT_STAMP)

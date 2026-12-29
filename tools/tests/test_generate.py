@@ -10,13 +10,14 @@ from generate import (
     curate_tags,
     filter_publications,
     generate_about,
+    generate_all,
     group_items,
     pub_to_item,
     quote_block,
     strip_shortcodes,
     write_if_changed,
 )
-from models import ArchiveConfig, Author, Group, Organization, Publication, SiteConfig
+from models import ArchiveConfig, Author, Group, Organization, Publication, Section, SectionFilter, SiteConfig
 
 
 def make_config(
@@ -212,3 +213,28 @@ def test_unchanged_generated_file_is_not_rewritten(tmp_path: Path) -> None:
     before = path.stat().st_mtime_ns
     write_if_changed(path, "same")
     assert path.stat().st_mtime_ns == before
+
+
+def test_generation_records_every_page_for_missing_output_recovery(tmp_path: Path) -> None:
+    (tmp_path / "hugo.toml").write_text("baseURL = 'https://example.org/'\n")
+    (tmp_path / "static").mkdir()
+    content = tmp_path / "content"
+    config = ArchiveConfig(
+        site=SiteConfig(author="Owner"),
+        sections=[
+            Section(path="/", label="All"),
+            Section(path="/teaching/", label="Teaching", filter=SectionFilter(has_course=True)),
+        ],
+    )
+    lecture = Publication(
+        id="L", type="presentation", year=2026, title="Lecture", series="AI", presentationType="Lecture"
+    )
+    generate_all([lecture], config, content)
+    expected = {str(path.relative_to(content)) for path in content.rglob("*.md")}
+    manifest = (content / ".stamp").read_text().splitlines()
+    assert set(manifest) == expected
+    course = next(path for path in content.rglob("*.md") if path.parent.name == "teaching" and path.name != "_index.md")
+    course.unlink()
+    (tmp_path / "static" / "llms.txt").unlink()
+    generate_all([lecture], config, content)
+    assert course.exists() and (tmp_path / "static" / "llms.txt").exists()

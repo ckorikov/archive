@@ -219,7 +219,7 @@ def compute_stats(publications: list[Publication], courses: list[Course]) -> dic
     return catalog_stats(publications, len(courses))
 
 
-def write_frontmatter(path: Path, data: dict, content: str = "") -> None:
+def write_frontmatter(path: Path, data: dict, content: str = "") -> Path:
     """Write markdown file with YAML frontmatter."""
     path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -231,6 +231,7 @@ def write_frontmatter(path: Path, data: dict, content: str = "") -> None:
     write_if_changed(path, markdown)
 
     log.debug(f"Wrote {path}")
+    return path
 
 
 def write_if_changed(path: Path, text: str) -> None:
@@ -297,7 +298,7 @@ def generate_index(
     courses: list[Course],
     config: ArchiveConfig,
     schema: SchemaCatalog,
-) -> None:
+) -> Path:
     """Generate main index page with groups, stats, and nav."""
     standalone = filter_publications(publications, config, has_course=False)
     groups_data = group_items(standalone, courses, config)
@@ -326,10 +327,11 @@ def generate_index(
         ),
     }
     data["markdown_text"] = build_index_markdown(data, schema.base_url)
-    write_frontmatter(content_dir / "_index.md", data)
+    path = write_frontmatter(content_dir / "_index.md", data)
 
     counts = ", ".join(f"{g['name']}: {sum(len(y['items']) for y in g['items'])}" for g in groups_data)
     log.info(f"Generated _index.md ({counts})")
+    return path
 
 
 def generate_section(
@@ -338,11 +340,11 @@ def generate_section(
     publications: list[Publication],
     config: ArchiveConfig,
     schema: SchemaCatalog,
-) -> None:
+) -> Path | None:
     """Generate a section index page with grouped publications."""
     clean_path = section.path.strip("/")
     if not clean_path:
-        return
+        return None
 
     groups = group_pubs_by_year(publications, config)
     data = {
@@ -359,8 +361,9 @@ def generate_section(
     }
 
     data["markdown_text"] = build_section_markdown(data, schema.base_url, section.path)
-    write_frontmatter(content_dir / clean_path / "_index.md", data)
+    path = write_frontmatter(content_dir / clean_path / "_index.md", data)
     log.info(f"Generated {clean_path}/_index.md ({len(publications)} publications)")
+    return path
 
 
 def generate_course_page(
@@ -368,7 +371,7 @@ def generate_course_page(
     course: Course,
     config: ArchiveConfig,
     schema: SchemaCatalog,
-) -> None:
+) -> Path:
     """Generate individual course page."""
     course_data: dict = {
         "title": config.normalize(course.name),
@@ -384,7 +387,7 @@ def generate_course_page(
     }
     page_data = with_description(course_data, course, config)
     page_data["markdown_text"] = build_course_markdown(page_data, schema.base_url)
-    write_frontmatter(teaching_dir / f"{course.slug}.md", page_data)
+    return write_frontmatter(teaching_dir / f"{course.slug}.md", page_data)
 
 
 def sectioned_lecture_item(lec: Publication, config: ArchiveConfig) -> dict:
@@ -398,7 +401,7 @@ def generate_teaching(
     courses: list[Course],
     config: ArchiveConfig,
     schema: SchemaCatalog,
-) -> None:
+) -> list[Path]:
     """Generate teaching section with course pages."""
     teaching_dir = content_dir / "teaching"
     all_lectures = [lec for c in courses for lec in c.lectures]
@@ -424,14 +427,11 @@ def generate_teaching(
         ),
     }
     data["markdown_text"] = build_teaching_markdown(data, schema.base_url)
-    write_frontmatter(teaching_dir / "_index.md", data)
+    paths = [write_frontmatter(teaching_dir / "_index.md", data)]
     log.info(f"Generated teaching/_index.md ({len(courses)} courses)")
-
-    # Individual course pages
-    for course in courses:
-        generate_course_page(teaching_dir, course, config, schema)
-
+    paths.extend(generate_course_page(teaching_dir, course, config, schema) for course in courses)
     log.info(f"Generated {len(courses)} course pages")
+    return paths
 
 
 def group_by_school(courses: list[Course], config: ArchiveConfig) -> list[dict]:
@@ -456,7 +456,7 @@ def group_by_school(courses: list[Course], config: ArchiveConfig) -> list[dict]:
 PERSON_FIELDS = {"works_for", "affiliations", "knows_about", "alternate_names"}
 
 
-def generate_about(content_dir: Path, config: ArchiveConfig, base_url: str | None = None) -> None:
+def generate_about(content_dir: Path, config: ArchiveConfig, base_url: str | None = None) -> Path:
     """Generate about page with contacts."""
     about_path = content_dir / "about" / "_index.md"
 
@@ -476,8 +476,9 @@ def generate_about(content_dir: Path, config: ArchiveConfig, base_url: str | Non
     bio = config.site.bio or ""
     if base_url:
         data["markdown_text"] = build_about_markdown(config, base_url)
-    write_frontmatter(about_path, data, content=bio)
+    path = write_frontmatter(about_path, data, content=bio)
     log.info("Generated about/_index.md")
+    return path
 
 
 def read_base_url(site_dir: Path) -> str:
@@ -497,10 +498,13 @@ def generate_all(
     courses = compute_courses(publications, config)
 
     schema = SchemaCatalog(read_base_url(content_dir.parent), config, publications, courses)
-    generate_index(content_dir, publications, courses, config, schema)
-    generate_sections(content_dir, publications, courses, config, schema)
-    generate_about(content_dir, config, schema.base_url)  # not in nav
-    write_llms_txt(content_dir.parent, publications, courses, config)
+    paths = [generate_index(content_dir, publications, courses, config, schema)]
+    paths.extend(generate_sections(content_dir, publications, courses, config, schema))
+    paths.append(generate_about(content_dir, config, schema.base_url))
+    write_llms_txt(content_dir.parent, publications, courses, config, schema.base_url)
+    # Record only successfully generated source pages so Make detects missing files.
+    manifest = "\n".join(str(path.relative_to(content_dir)) for path in paths) + "\n"
+    (content_dir / ".stamp").write_text(manifest, encoding="utf-8")
 
 
 def generate_sections(
@@ -509,16 +513,19 @@ def generate_sections(
     courses: list[Course],
     config: ArchiveConfig,
     schema: SchemaCatalog,
-) -> None:
+) -> list[Path]:
     """Generate every non-root section; the course section becomes Teaching."""
+    paths: list[Path] = []
     for section in config.sections:
         if section.path == "/":
             continue
         if section.filter and section.filter.has_course:
-            generate_teaching(content_dir, courses, config, schema)
+            paths.extend(generate_teaching(content_dir, courses, config, schema))
             continue
         section_pubs = section_publications(section, publications, config)
-        generate_section(content_dir, section, section_pubs, config, schema)
+        if path := generate_section(content_dir, section, section_pubs, config, schema):
+            paths.append(path)
+    return paths
 
 
 def section_publications(
@@ -542,9 +549,9 @@ def write_llms_txt(
     publications: list[Publication],
     courses: list[Course],
     config: ArchiveConfig,
+    base_url: str,
 ) -> None:
     """Write llms.txt and its ai.txt copy into the site's static dir."""
-    base_url = read_base_url(site_dir)
     llms_content = build_llms_txt(publications, courses, config, base_url)
     for name in ("llms.txt", "ai.txt"):
         write_if_changed(site_dir / "static" / name, llms_content)
