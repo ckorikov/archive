@@ -152,7 +152,7 @@ def test_life_updates_at_local_midnight(
     page: Page, year: int, month: int, day: int, completed: int, total_after: int
 ) -> None:
     time = page.evaluate(
-        "([year, month, day]) => new Date(year, month, day, 23, 59).getTime()",
+        "([year, month, day]) => new Date(year, month, day, 23, 59).getTime() / 1000",
         [year, month, day],
     )
     page.clock.install(time=time)
@@ -165,7 +165,7 @@ def test_life_updates_at_local_midnight(
 
 
 def test_life_explicit_current_date_remains_fixed(page: Page) -> None:
-    time = page.evaluate("new Date(2026, 11, 26, 23, 59).getTime()")
+    time = page.evaluate("new Date(2026, 11, 26, 23, 59).getTime() / 1000")
     page.clock.install(time=time)
     page.goto(BASE_URL + "/tools/life/?current=2026-12-26")
     expect(page.locator(".life-week.is-past")).to_have_count(1917)
