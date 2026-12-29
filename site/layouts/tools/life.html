@@ -40,30 +40,12 @@
 </style>
 {{- with .Resources.Get "life.js" | minify | fingerprint }}
 <script type="module">
-    import { lifeWeeks, today } from "{{ .RelPermalink }}";
-
-    const params = new URLSearchParams(location.search);
-    const start = params.get("start") ?? "1990-03-25";
-    const current = params.get("current") ?? today();
-    const status = document.getElementById("life-status");
-    const grid = document.getElementById("life-grid");
-
-    try {
-      const { elapsed, total, remaining } = lifeWeeks(start, current);
-      grid.setAttribute("aria-label", `Life in weeks: ${elapsed} completed, ${remaining} ahead, current week ${elapsed + 1}.`);
-      const weeks = document.createDocumentFragment();
-      for (let i = 0; i < total; i++) {
-        const week = document.createElement("span");
-        week.className = "life-week";
-        if (i < elapsed) week.classList.add("is-past");
-        if (i === elapsed) week.classList.add("is-current");
-        weeks.append(week);
-      }
-      grid.append(weeks);
-      grid.removeAttribute("aria-hidden");
-    } catch (error) {
-      status.textContent = error.message;
-    }
+    import { renderLifeCalendar } from "{{ .RelPermalink }}";
+    renderLifeCalendar(
+      document.getElementById("life-grid"),
+      document.getElementById("life-status"),
+      location.search,
+    );
 </script>
 {{- end }}
 {{ end }}

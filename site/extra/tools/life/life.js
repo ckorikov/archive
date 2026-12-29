@@ -1,4 +1,6 @@
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const MINIMUM_YEARS = 100;
+const DEFAULT_START_DATE = "1990-03-25";
 
 export function today(date = new Date()) {
   const year = String(date.getFullYear()).padStart(4, "0");
@@ -25,8 +27,40 @@ export function lifeWeeks(startValue, currentValue) {
 
   // Count consecutive seven-day intervals in UTC to avoid daylight-saving shifts.
   const end = new Date(start);
-  end.setUTCFullYear(end.getUTCFullYear() + 100);
+  end.setUTCFullYear(end.getUTCFullYear() + MINIMUM_YEARS);
   const elapsed = Math.floor((current - start) / WEEK_MS);
   const total = Math.max(Math.ceil((end - start) / WEEK_MS), elapsed + 1);
   return { elapsed, total, remaining: total - elapsed - 1 };
+}
+
+function renderWeeks(grid, { elapsed, total, remaining }) {
+  const weeks = document.createDocumentFragment();
+  for (let index = 0; index < total; index++) {
+    const week = document.createElement("span");
+    week.className = "life-week";
+    if (index < elapsed) week.classList.add("is-past");
+    else if (index === elapsed) week.classList.add("is-current");
+    weeks.append(week);
+  }
+  grid.replaceChildren(weeks);
+  grid.setAttribute(
+    "aria-label",
+    `Life in weeks: ${elapsed} completed, ${remaining} ahead, current week ${elapsed + 1}.`,
+  );
+  grid.removeAttribute("aria-hidden");
+}
+
+export function renderLifeCalendar(grid, status, search) {
+  const params = new URLSearchParams(search);
+  const start = params.get("start") ?? DEFAULT_START_DATE;
+  const current = params.get("current") ?? today();
+
+  let calendar;
+  try {
+    calendar = lifeWeeks(start, current);
+  } catch (error) {
+    status.textContent = error.message;
+    return;
+  }
+  renderWeeks(grid, calendar);
 }
