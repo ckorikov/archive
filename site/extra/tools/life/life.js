@@ -1,6 +1,7 @@
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const MINIMUM_YEARS = 100;
 const DEFAULT_START_DATE = "1990-03-25";
+const MAX_DATE_CHECK_DELAY_MS = 60_000;
 
 export function today(date = new Date()) {
   const year = String(date.getFullYear()).padStart(4, "0");
@@ -9,7 +10,7 @@ export function today(date = new Date()) {
   return `${year}-${month}-${day}`;
 }
 
-function parseDate(value) {
+function parseCalendarDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const date = new Date(value + "T00:00:00Z");
   if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value)
@@ -18,8 +19,8 @@ function parseDate(value) {
 }
 
 export function lifeWeeks(startValue, currentValue) {
-  const start = parseDate(startValue);
-  const current = parseDate(currentValue);
+  const start = parseCalendarDate(startValue);
+  const current = parseCalendarDate(currentValue);
   if (!start || !current)
     throw new RangeError("Enter valid dates in YYYY-MM-DD format.");
   if (current < start)
@@ -50,17 +51,66 @@ function renderWeeks(grid, { elapsed, total, remaining }) {
   grid.removeAttribute("aria-hidden");
 }
 
+function showCalendarError(grid, status, message) {
+  grid.replaceChildren();
+  grid.setAttribute("aria-hidden", "true");
+  status.textContent = message;
+}
+
+function createCalendarUpdater(grid, status, start) {
+  let lastRenderedWeek;
+
+  return function updateCalendar(current) {
+    let calendar;
+    try {
+      calendar = lifeWeeks(start, current);
+    } catch (error) {
+      showCalendarError(grid, status, error.message);
+      lastRenderedWeek = undefined;
+      return;
+    }
+    if (calendar.elapsed === lastRenderedWeek) return;
+
+    status.textContent = "";
+    renderWeeks(grid, calendar);
+    lastRenderedWeek = calendar.elapsed;
+  };
+}
+
+function nextDateCheckDelay(now) {
+  const nextMidnight = new Date(now);
+  nextMidnight.setHours(24, 0, 0, 0);
+  return Math.min(nextMidnight - now, MAX_DATE_CHECK_DELAY_MS);
+}
+
+function watchLocalDate(onDateChange) {
+  let lastDate;
+  let timer;
+
+  function refresh() {
+    clearTimeout(timer);
+    const now = new Date();
+    const currentDate = today(now);
+    if (currentDate !== lastDate) {
+      lastDate = currentDate;
+      onDateChange(currentDate);
+    }
+    timer = setTimeout(refresh, nextDateCheckDelay(now));
+  }
+
+  refresh();
+  window.addEventListener("focus", refresh);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refresh();
+  });
+}
+
 export function renderLifeCalendar(grid, status, search) {
   const params = new URLSearchParams(search);
   const start = params.get("start") ?? DEFAULT_START_DATE;
-  const current = params.get("current") ?? today();
+  const fixedCurrent = params.get("current");
+  const updateCalendar = createCalendarUpdater(grid, status, start);
 
-  let calendar;
-  try {
-    calendar = lifeWeeks(start, current);
-  } catch (error) {
-    status.textContent = error.message;
-    return;
-  }
-  renderWeeks(grid, calendar);
+  if (fixedCurrent === null) watchLocalDate(updateCalendar);
+  else updateCalendar(fixedCurrent);
 }

@@ -144,6 +144,36 @@ def test_life_extends_without_future_cells(
         expect(weeks.last).to_have_class("life-week is-current")
 
 
+@pytest.mark.parametrize(
+    "year,month,day,completed,total_after",
+    [(2026, 11, 26, 1917, 5218), (2090, 2, 25, 5217, 5219)],
+)
+def test_life_updates_at_local_midnight(
+    page: Page, year: int, month: int, day: int, completed: int, total_after: int
+) -> None:
+    time = page.evaluate(
+        "([year, month, day]) => new Date(year, month, day, 23, 59).getTime()",
+        [year, month, day],
+    )
+    page.clock.install(time=time)
+    page.goto(BASE_URL + "/tools/life/")
+    expect(page.locator(".life-week.is-past")).to_have_count(completed)
+    page.clock.fast_forward(61_000)
+    expect(page.locator(".life-week.is-past")).to_have_count(completed + 1)
+    expect(page.locator(".life-week").nth(completed + 1)).to_have_class("life-week is-current")
+    expect(page.locator(".life-week")).to_have_count(total_after)
+
+
+def test_life_explicit_current_date_remains_fixed(page: Page) -> None:
+    time = page.evaluate("new Date(2026, 11, 26, 23, 59).getTime()")
+    page.clock.install(time=time)
+    page.goto(BASE_URL + "/tools/life/?current=2026-12-26")
+    expect(page.locator(".life-week.is-past")).to_have_count(1917)
+    page.clock.fast_forward(61_000)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.locator(".life-week.is-past")).to_have_count(1917)
+
+
 def test_life_reduced_motion_and_invalid_date(page: Page) -> None:
     page.emulate_media(reduced_motion="reduce")
     page.goto(BASE_URL + "/tools/life/?start=2000-01-01&current=2000-01-15")
