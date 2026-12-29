@@ -2,9 +2,11 @@
 
 import re
 import unicodedata
+from collections.abc import Iterable
 from datetime import date
 from enum import StrEnum
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -93,6 +95,7 @@ class Author(BaseModel):
 
     first_name: str = Field(default="", alias="firstName")
     last_name: str = Field(default="", alias="lastName")
+    orcid: str | None = None
 
     def __str__(self) -> str:
         if self.first_name and self.last_name:
@@ -105,6 +108,9 @@ class Artifact(BaseModel):
 
     kind: str  # "arxiv" | "slides" | "video"
     url: str
+    source_id: str | None = None
+    doi: str | None = None
+    arxiv_id: str | None = None
 
 
 class Publication(BaseModel):
@@ -127,9 +133,38 @@ class Publication(BaseModel):
     school: str | None = None
     section: str | None = None
     presentation_type: str | None = Field(default=None, alias="presentationType")
-    license: str | None = None  # Software only
+    doi: str | None = None
+    short_doi: str | None = None
+    arxiv_id: str | None = None
+    abstract: str | None = None
+    journal: str | None = None
+    conference: str | None = None
+    proceedings: str | None = None
+    publisher: str | None = None
+    institution: str | None = None
+    volume: str | None = None
+    issue: str | None = None
+    pages: str | None = None
+    article_number: str | None = None
+    issn: str | None = None
+    isbn: str | None = None
+    rights: str | None = None
+    license: str | None = None
+    open_access: bool | None = None
+    related_ids: list[str] = Field(default_factory=list)
     # External links merged from related Zotero items: arxiv, slides, video.
     artifacts: list[Artifact] = Field(default_factory=list)
+
+    @property
+    def reference_url(self) -> str | None:
+        """Return a usable source URL, falling back to a recorded DOI or arXiv ID."""
+        if self.url and self.url.strip() not in {"", "#"}:
+            return self.url.strip()
+        if self.doi:
+            return f"https://doi.org/{self.doi}"
+        if self.arxiv_id:
+            return f"https://arxiv.org/abs/{self.arxiv_id}"
+        return None
 
     @property
     def pub_type(self) -> PublicationType | None:
@@ -315,6 +350,18 @@ class ArchiveConfig(BaseModel):
                 return canonical
         return value
 
+    def course_key(self, publication: Publication) -> tuple[str, str]:
+        """Canonical pair identifying a course across its lectures."""
+        return self.normalize(publication.course or ""), self.normalize(publication.school or "")
+
+    def tag_key(self, tag: str) -> str:
+        """Canonical comparison key for subject tags."""
+        return self.normalize(tag).casefold()
+
+    def tag_keys(self, tags: Iterable[str]) -> set[str]:
+        """Normalized, case-insensitive set of subject tags."""
+        return {self.tag_key(tag) for tag in tags}
+
     def normalize_list(self, values: list[str]) -> list[str]:
         """Normalize list of values, preserving order and removing duplicates."""
         seen: set[str] = set()
@@ -335,19 +382,32 @@ class PublicationsData(BaseModel):
     @classmethod
     def load(cls, path: Path) -> PublicationsData:
         """Load publications from JSON file."""
-        import json
-
-        with path.open() as f:
-            data = json.load(f)
-        return cls.model_validate(data)
+        return cls.model_validate_json(path.read_bytes())
 
     def save(self, path: Path) -> None:
-        """Save publications to JSON file."""
-        import json
-
+        """Atomically replace the JSON catalog after complete serialization."""
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("w") as f:
-            json.dump(self.model_dump(by_alias=True), f, indent=2, ensure_ascii=False)
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as file:
+            temporary = Path(file.name)
+            try:
+                file.write(self.model_dump_json(by_alias=True, indent=2))
+                file.close()
+                if path.exists():
+                    temporary.chmod(path.stat().st_mode & 0o777)
+                temporary.replace(path)
+            finally:
+                temporary.unlink(missing_ok=True)
+
+
+def catalog_stats(publications: list[Publication], course_count: int) -> dict[str, int]:
+    """Shared publication and course statistics for the generator and validator."""
+    years = [p.year for p in publications]
+    return {
+        "papers": sum(p.pub_type in RESEARCH_TYPES for p in publications),
+        "courses": course_count,
+        "year_start": min(years, default=0),
+        "year_end": max(years, default=0),
+    }
 
 
 def slugify(text: str) -> str:

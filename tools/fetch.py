@@ -3,21 +3,25 @@
 
 import logging
 import os
-import re
-import threading
 import time
 from collections import Counter
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
-from datetime import datetime
+from itertools import batched
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import click
 from pyzotero import zotero
 
-from models import Artifact, Author, Publication, PublicationsData, get_static_data_dir
+from enrich_metadata import enrich_author_orcids, resolve_short_dois
+from models import Artifact, Publication, PublicationsData, get_static_data_dir
+from parse_zotero import empty_to_none as empty_to_none
+from parse_zotero import extract_related_keys as extract_related_keys
+from parse_zotero import normalize_language as normalize_language
+from parse_zotero import parse_date as parse_date
+from parse_zotero import parse_item
 
 log = logging.getLogger(__name__)
 
@@ -29,7 +33,6 @@ class ZoteroFetcherConfig:
     api_key: str
     library_id: int
     library_type: str = "user"
-    workers: int = 8
     retries: int = 3
 
     @classmethod
@@ -46,65 +49,10 @@ class ZoteroFetcherConfig:
 
 
 SKIP_TYPES = {"attachment", "note"}
-# Creator roles folded into authors — all answer "who made it".
-AUTHOR_TYPES = {"author", "presenter", "director", "programmer", "contributor", None}
 PRIMARY_TYPES = {"journalArticle", "conferencePaper", "report"}
-SOFTWARE_TYPE = "computerProgram"
-# Zotero itemType -> artifact kind for a preprint merged into its published version.
-PREPRINT_KINDS = {"preprint": "arxiv"}
+PREPRINT_TYPE = "preprint"
 # Zotero itemType -> artifact kind for the two halves of one event.
 EVENT_KINDS = {"presentation": "slides", "videoRecording": "video"}
-
-DATE_FORMATS = [
-    ("%Y/%m/%d", lambda dt: (dt.year, dt.month, dt.day)),
-    ("%Y-%m-%d", lambda dt: (dt.year, dt.month, dt.day)),
-    ("%Y/%m", lambda dt: (dt.year, dt.month, None)),
-    ("%Y-%m", lambda dt: (dt.year, dt.month, None)),
-    ("%Y", lambda dt: (dt.year, None, None)),
-]
-
-
-def parse_date(date_str: str | None) -> tuple[int, int | None, int | None]:
-    """Parse Zotero date string into (year, month, day)."""
-    if not date_str:
-        return (0, None, None)
-
-    for fmt, extractor in DATE_FORMATS:
-        try:
-            return extractor(datetime.strptime(date_str, fmt))
-        except ValueError:
-            continue
-
-    match = re.search(r"\b(19|20)\d{2}\b", date_str)
-    if match:
-        return (int(match.group()), None, None)
-
-    return (0, None, None)
-
-
-def normalize_language(lang: str | None) -> str:
-    """Normalize language to 'russian' or 'english'."""
-    if lang and "ru" in lang.lower():
-        return "russian"
-    return "english"
-
-
-def empty_to_none(value: str | None) -> str | None:
-    """Convert empty string to None."""
-    return value if value else None
-
-
-def extract_related_keys(data: dict[str, Any]) -> list[str]:
-    """Extract related item keys from Zotero relations field.
-
-    Zotero stores relations as URLs: http://zotero.org/users/123/items/KEY
-    """
-    relations = data.get("relations", {})
-    dc_relation = relations.get("dc:relation", [])
-    if isinstance(dc_relation, str):
-        dc_relation = [dc_relation]
-    matches = (re.search(r"/items/([A-Z0-9]+)$", url) for url in dc_relation)
-    return [m.group(1) for m in matches if m]
 
 
 def _merge_related(
@@ -125,9 +73,8 @@ def _merge_related(
     pairs = (
         (pub, by_key[key])
         for pub in publications
-        if pub.id not in dropped
         for key in relations.get(pub.id, [])
-        if key in by_key and key not in dropped
+        if pub.id not in dropped and key in by_key and key not in dropped
     )
     for pub, related in pairs:
         if secondary := fold(pub, related):
@@ -144,15 +91,21 @@ def merge_preprints(
     """Add a preprint's arXiv link to its published version, then drop the preprint."""
 
     def fold(pub: Publication, related: Publication) -> str | None:
-        if pub.type in PREPRINT_KINDS and related.type in PRIMARY_TYPES:
+        if pub.type == PREPRINT_TYPE and related.type in PRIMARY_TYPES:
             preprint, primary = pub, related
-        elif related.type in PREPRINT_KINDS and pub.type in PRIMARY_TYPES:
+        elif related.type == PREPRINT_TYPE and pub.type in PRIMARY_TYPES:
             preprint, primary = related, pub
         else:
             return None
-        kind = PREPRINT_KINDS[preprint.type]
-        if preprint.url and not any(a.kind == kind for a in primary.artifacts):
-            primary.artifacts.append(Artifact(kind=kind, url=preprint.url))
+        kind = (
+            "arxiv"
+            if preprint.arxiv_id or (preprint.url and urlsplit(preprint.url).hostname == "arxiv.org")
+            else "preprint"
+        )
+        if preprint.arxiv_id:
+            primary.arxiv_id = primary.arxiv_id or preprint.arxiv_id
+        add_related_artifact(primary, kind, preprint)
+        merge_related_ids(primary, preprint)
         return preprint.id
 
     return _merge_related(publications, relations, fold, "preprint(s) into published versions")
@@ -173,123 +126,80 @@ def merge_event_artifacts(
         if types != set(EVENT_KINDS):
             return None
         slides, video = (pub, related) if pub.type == "presentation" else (related, pub)
-        slides.artifacts = [Artifact(kind=EVENT_KINDS[p.type], url=p.url) for p in (slides, video) if p.url]
+        for item in (slides, video):
+            add_related_artifact(slides, EVENT_KINDS[item.type], item)
+        merge_related_ids(slides, video)
         return video.id
 
     return _merge_related(publications, relations, fold, "event video(s) into presentation cards")
 
 
-def parse_item(data: dict[str, Any]) -> Publication | None:
-    """Parse Zotero item data into Publication."""
-    item_type = _item_type(data)
-    year, month, day = parse_date(data.get("date"))
-    if year == 0:
-        return None
-
-    license_ = empty_to_none(data.get("rights")) if item_type == SOFTWARE_TYPE else None
-
-    return Publication(
-        id=data["key"],
-        type=item_type,
-        year=year,
-        month=month,
-        day=day,
-        title=data.get("title", "Untitled"),
-        authors=_authors(data),
-        tags=[tag["tag"] for tag in data.get("tags", [])],
-        url=empty_to_none(data.get("url")),
-        license=license_,
-        language=normalize_language(data.get("language")),
-        course=empty_to_none(data.get("series")),
-        school=empty_to_none(data.get("place")),
-        section=empty_to_none(data.get("sessionTitle")),
-        presentationType=empty_to_none(data.get("presentationType")),
+def add_related_artifact(primary: Publication, kind: str, source: Publication) -> None:
+    """Keep a source link and its identity, avoiding duplicate artifact links."""
+    url = source.reference_url
+    if not url or any(a.kind == kind and a.url == url for a in primary.artifacts):
+        return
+    primary.artifacts.append(
+        Artifact(kind=kind, url=url, source_id=source.id, doi=source.doi, arxiv_id=source.arxiv_id)
     )
 
 
-def _item_type(data: dict[str, Any]) -> str:
-    """Zotero itemType, overridden by a lowercased websiteType when present."""
-    if "websiteType" in data:
-        return data["websiteType"].lower()
-    return data.get("itemType", "")
-
-
-def _authors(data: dict[str, Any]) -> list[Author]:
-    """Creators whose role answers "who made it" (see AUTHOR_TYPES)."""
-    return [
-        Author(firstName=c.get("firstName", ""), lastName=c.get("lastName", ""))
-        for c in data.get("creators", [])
-        if c.get("creatorType") in AUTHOR_TYPES
-    ]
-
-
-def fetch_item_details(zt_factory: Callable[[], zotero.Zotero], key: str, retries: int = 3) -> dict[str, Any]:
-    """Fetch full item details with exponential backoff retry.
-
-    Uses a per-thread Zotero client because pyzotero stores per-request state
-    (self.request, self.url_params) on the instance and is not thread-safe;
-    sharing one client across threads corrupts format detection and yields
-    raw bytes instead of parsed JSON.
-
-    On HTTP 429 pyzotero records a backoff but does not raise, returning raw
-    bytes instead — detect this and retry; the per-thread client's backoff
-    timer will throttle the next call.
-    """
-    zt = zt_factory()
-    for attempt in range(1, retries + 1):
-        if attempt > 1:
-            time.sleep(2 ** (attempt - 2))  # 1s, 2s, 4s
-        result = _try_fetch(zt, key, f"{attempt}/{retries}", is_last=attempt == retries)
-        if result is not None:
-            return result
-    raise RuntimeError(f"Failed to fetch {key} after {retries} retries (rate-limited)")
-
-
-def _try_fetch(zt: zotero.Zotero, key: str, progress: str, *, is_last: bool) -> dict[str, Any] | None:
-    """One fetch attempt: the item, or None to retry. Errors re-raise on the last try."""
-    try:
-        result = zt.item(key)
-        if isinstance(result, dict):
-            return result
-        log.debug(f"Rate-limited on {key} (attempt {progress}): {result[:80]!r}")
-    except Exception as e:
-        if is_last:
-            raise
-        log.debug(f"Retry {progress} for {key}: {e}")
-    return None
+def merge_related_ids(primary: Publication, source: Publication) -> None:
+    """Preserve relationships from both records, excluding self references."""
+    primary.related_ids = list(
+        dict.fromkeys(key for key in [*primary.related_ids, source.id, *source.related_ids] if key != primary.id)
+    )
 
 
 def fetch_from_zotero(config: ZoteroFetcherConfig) -> list[dict[str, Any]]:
-    """Fetch all items from Zotero with full details (parallel)."""
+    """Fetch full publication data in pages, preserving the API's sort order."""
     log.info(f"Fetching from Zotero library {config.library_id}")
-    zt_factory = _per_thread_client(config)
+    for attempt in range(config.retries):
+        try:
+            zt = zotero.Zotero(config.library_id, config.library_type, config.api_key)
+            zt.add_parameters(sort="date", format="json", include="data", limit=100)
+            items = fetch_publication_pages(zt)
+            items = fetch_full_items(zt, items)
+            log.info(f"Fetched {len(items)} publications")
+            return items
+        except Exception:
+            if attempt + 1 == config.retries:
+                raise
+            log.warning("Zotero fetch failed, retrying", exc_info=True)
+            time.sleep(2**attempt)
+    raise RuntimeError("No Zotero fetch attempts configured")
 
-    zt = zt_factory()
-    zt.add_parameters(sort="date")
-    items = zt.everything(zt.publications())
-    log.info(f"Fetched {len(items)} items, getting details...")
 
-    keys = [item["data"]["key"] for item in items]
-    with ThreadPoolExecutor(max_workers=config.workers) as executor:
-        futures = [executor.submit(fetch_item_details, zt_factory, key, config.retries) for key in keys]
-        detailed = [future.result() for future in as_completed(futures)]
+def fetch_publication_pages(zt: zotero.Zotero) -> list[dict[str, Any]]:
+    """Read every page, rejecting invalid responses before saving any results."""
+    items: list[dict[str, Any]] = []
+    page = zt.publications()
+    while True:
+        if not isinstance(page, list) or any(
+            not isinstance(item, dict) or not isinstance(item.get("data"), dict) for item in page
+        ):
+            raise RuntimeError("Unexpected Zotero publications response")
+        items.extend(page)
+        if not zt.links.get("next"):
+            return items
+        page = zt.follow()
 
-    log.info(f"Fetched {len(detailed)} item details")
-    return detailed
 
-
-def _per_thread_client(config: ZoteroFetcherConfig) -> Callable[[], zotero.Zotero]:
-    """Factory returning one lazily created Zotero client per thread."""
-    local = threading.local()
-
-    def zt_factory() -> zotero.Zotero:
-        client = getattr(local, "client", None)
-        if client is None:
-            client = zotero.Zotero(config.library_id, config.library_type, config.api_key)
-            local.client = client
-        return client
-
-    return zt_factory
+def fetch_full_items(zt: zotero.Zotero, publications: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Load tags and relations omitted by My Publications, up to 50 keys per request."""
+    keys = [item["data"]["key"] for item in publications]
+    detailed: dict[str, dict[str, Any]] = {}
+    for batch in batched(keys, 50, strict=False):
+        zt.add_parameters(itemKey=",".join(batch), format="json", include="data", limit=50, start=0)
+        page = zt.items()
+        if not isinstance(page, list) or any(
+            not isinstance(item, dict) or not isinstance(item.get("data"), dict) for item in page
+        ):
+            raise RuntimeError("Unexpected Zotero item response")
+        detailed.update((item["data"]["key"], item) for item in page)
+        if set(batch) - detailed.keys():
+            raise RuntimeError("Zotero item response omitted requested publications")
+    return [detailed[key] for key in keys]
 
 
 def parse_items(items: list[dict[str, Any]]) -> list[Publication]:
@@ -299,6 +209,9 @@ def parse_items(items: list[dict[str, Any]]) -> list[Publication]:
     preprint contributes its arXiv link, a video its recording link.
     """
     publications, relations = _parse_publications(items)
+    public_ids = {pub.id for pub in publications}
+    for pub in publications:
+        pub.related_ids = [key for key in pub.related_ids if key in public_ids]
     merged = merge_preprints(publications, relations)
     return merge_event_artifacts(merged, relations)
 
@@ -316,8 +229,8 @@ def _parse_publications(
         if pub is None:
             continue
         publications.append(pub)
-        if related := extract_related_keys(data):
-            relations[pub.id] = related
+        if pub.related_ids:
+            relations[pub.id] = pub.related_ids
 
     log.info(f"Parsed {len(publications)}/{len(items)} items")
     if skipped:
@@ -351,6 +264,8 @@ def main(output: str | None, dry_run: bool) -> None:
     config = ZoteroFetcherConfig.from_env()
     items = fetch_from_zotero(config)
     publications = parse_items(items)
+    resolve_short_dois(publications)
+    enrich_author_orcids(publications)
 
     if dry_run:
         log.info("Dry run - not saving")

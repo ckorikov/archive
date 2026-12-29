@@ -9,10 +9,10 @@ import click
 from pydantic import ValidationError
 
 from models import (
-    RESEARCH_TYPES,
     ArchiveConfig,
     Publication,
     PublicationsData,
+    catalog_stats,
     get_archive_config_path,
     get_static_data_dir,
 )
@@ -43,8 +43,7 @@ def describe(pub: Publication) -> str:
 
 def check_url_present(pub: Publication) -> list[str]:
     """WARN if url is missing, empty, or a placeholder '#'."""
-    url = (pub.url or "").strip()
-    if not url or url == "#":
+    if not pub.reference_url:
         return [f"{describe(pub)}: missing or placeholder url ({pub.url!r})"]
     return []
 
@@ -73,8 +72,8 @@ def check_group_overlap(pub: Publication, config: ArchiveConfig) -> list[str]:
     Grouping is 'first match wins' by group order, so a multi-group match
     means classification silently depends on the order of groups.
     """
-    pub_tags = set(config.normalize_list(pub.tags))
-    matched = [g.name for g in config.groups if pub_tags & {config.normalize(t) for t in g.tags}]
+    pub_tags = config.tag_keys(pub.tags)
+    matched = [g.name for g in config.groups if pub_tags & config.tag_keys(g.tags)]
     if len(matched) > 1:
         return [f"{describe(pub)}: matches multiple groups {matched}"]
     return []
@@ -122,20 +121,13 @@ def validate_config(path: Path) -> ArchiveConfig | None:
         return None
 
 
-def print_stats(data: PublicationsData) -> None:
-    """Print publication statistics."""
+def print_stats(data: PublicationsData, config: ArchiveConfig) -> None:
+    """Print the same normalized statistics used by the site generator."""
     pubs = data.publications
-    years = [p.year for p in pubs]
-    research_pubs = [p for p in pubs if p.pub_type in RESEARCH_TYPES]
-    paper_num = len(research_pubs)
-    # Count courses by unique (course, school) pairs
-    courses = {(p.course, p.school or "") for p in pubs if p.is_lecture}
-
+    courses = {config.course_key(p) for p in pubs if p.is_lecture}
     print("\n--- Statistics ---")
-    print(f"papers: {paper_num}")
-    print(f"courses: {len(courses)}")
-    print(f"year_start: {min(years)}")
-    print(f"year_end: {max(years)}")
+    for key, value in catalog_stats(pubs, len(courses)).items():
+        print(f"{key}: {value}")
 
 
 @click.command()
@@ -162,7 +154,7 @@ def main(publications: str | None, config: str | None) -> None:
         log.error(f"Editorial validation failed: {len(errors)} error(s)")
         sys.exit(1)
 
-    print_stats(data)
+    print_stats(data, cfg)
     log.info("All validations passed")
 
 

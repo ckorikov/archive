@@ -19,6 +19,7 @@ from models import (
     Publication,
     PublicationsData,
     Section,
+    catalog_stats,
     get_archive_config_path,
     get_content_dir,
     get_static_data_dir,
@@ -30,6 +31,7 @@ log = logging.getLogger(__name__)
 DEFAULT_DATE = date(1990, 3, 25)
 # (year, date sort key, frontmatter item) — input to year_groups()
 type YearEntry = tuple[int, tuple[int, int, int], dict]
+YAML_DUMPER = getattr(yaml, "CSafeDumper", yaml.SafeDumper)
 SHORTCODE = re.compile(r"\{\{<(.*?)>\}\}", re.DOTALL)
 
 
@@ -62,7 +64,8 @@ def latest_pub_date(publications: list[Publication]) -> date:
 
 def taxonomy_tags(config: ArchiveConfig) -> dict[str, str]:
     """Map casefolded group tag -> canonical spelling. The curated taxonomy."""
-    return {config.normalize(t).casefold(): config.normalize(t) for g in config.groups for t in g.tags}
+    normalized = (config.normalize(t) for group in config.groups for t in group.tags)
+    return {tag.casefold(): tag for tag in normalized}
 
 
 def curate_tags(tags: list[str], config: ArchiveConfig) -> list[str]:
@@ -89,11 +92,11 @@ def pub_to_item(pub: Publication, config: ArchiveConfig) -> dict:
     tags = curate_tags(pub.tags, config)
     item = {
         "title": pub.title,
-        "url": pub.url or "",
+        "url": pub.reference_url or "",
         "authors": authors,
         "tags": tags,
     }
-    if pub.license:
+    if pub.license and pub.type == "computerProgram":
         item["license"] = pub.license
     if pub.pdf:
         item["pdf"] = pub.pdf
@@ -116,7 +119,7 @@ def course_to_item(course: Course, config: ArchiveConfig) -> dict:
 
 def lecture_to_item(lec: Publication) -> dict:
     """Convert lecture publication to item dict."""
-    item = {"title": lec.title, "url": lec.url or ""}
+    item = {"title": lec.title, "url": lec.reference_url or ""}
     if lec.pdf:
         item["pdf"] = lec.pdf
     return item
@@ -194,8 +197,8 @@ def filter_publications(
     result = publications
 
     if tag:
-        normalized_tag = config.normalize(tag)
-        result = [p for p in result if normalized_tag in config.normalize_list(p.tags)]
+        normalized_tag = config.tag_key(tag)
+        result = [p for p in result if normalized_tag in config.tag_keys(p.tags)]
 
     if has_course is not None:
         result = [p for p in result if p.is_lecture == has_course]
@@ -218,39 +221,32 @@ def compute_courses(
 
 def course_key(lecture: Publication, config: ArchiveConfig) -> tuple[str, str]:
     """Return the normalized (course, school) pair a lecture belongs to."""
-    school = config.normalize(lecture.school) if lecture.school else ""
-    return (config.normalize(lecture.course), school)
+    return config.course_key(lecture)
 
 
 def compute_stats(publications: list[Publication], courses: list[Course]) -> dict:
     """Compute statistics for margin display."""
-    years = [p.year for p in publications]
-    research_pubs = [p for p in publications if p.pub_type in RESEARCH_TYPES]
-    paper_num = len(research_pubs)
-
-    return {
-        "papers": paper_num,
-        "courses": len(courses),
-        "year_start": min(years) if years else 0,
-        "year_end": max(years) if years else 0,
-    }
+    return catalog_stats(publications, len(courses))
 
 
 def write_frontmatter(path: Path, data: dict, content: str = "") -> None:
     """Write markdown file with YAML frontmatter."""
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    frontmatter = yaml.dump(data, allow_unicode=True, default_flow_style=False, sort_keys=False)
+    frontmatter = yaml.dump(data, Dumper=YAML_DUMPER, allow_unicode=True, default_flow_style=False, sort_keys=False)
 
-    with path.open("w") as f:
-        f.write("---\n")
-        f.write(frontmatter)
-        f.write("---\n")
-        if content:
-            f.write("\n")
-            f.write(content)
+    markdown = f"---\n{frontmatter}---\n"
+    if content:
+        markdown += f"\n{content}"
+    write_if_changed(path, markdown)
 
     log.debug(f"Wrote {path}")
+
+
+def write_if_changed(path: Path, text: str) -> None:
+    """Avoid rewriting unchanged generated files during incremental builds."""
+    if not path.exists() or path.read_text(encoding="utf-8") != text:
+        path.write_text(text, encoding="utf-8")
 
 
 def group_items(
@@ -259,13 +255,13 @@ def group_items(
     config: ArchiveConfig,
 ) -> list[dict]:
     """Group standalone publications and courses by tags, plus 'Other'."""
-    tag_sets = [{config.normalize(t) for t in g.tags} for g in config.groups]
+    tag_sets = [config.tag_keys(g.tags) for g in config.groups]
     pub_buckets = bucket_by_tags(
-        [(p.id, set(config.normalize_list(p.tags)), p) for p in standalone_pubs],
+        [(p.id, config.tag_keys(p.tags), p) for p in standalone_pubs],
         tag_sets,
     )
     course_buckets = bucket_by_tags(
-        [(c.slug, {config.normalize(t) for t in c.tags}, c) for c in courses],
+        [(c.slug, config.tag_keys(c.tags), c) for c in courses],
         tag_sets,
     )
     names = [g.name for g in config.groups] + ["Other"]
@@ -296,7 +292,12 @@ def bucket_by_tags[T](
             claimed.add(key)
             bucket.append(item)
         buckets.append(bucket)
-    buckets.append([item for key, _, item in entries if key not in claimed])
+    unmatched: list[T] = []
+    for key, _, item in entries:
+        if key not in claimed:
+            claimed.add(key)
+            unmatched.append(item)
+    buckets.append(unmatched)
     return buckets
 
 
@@ -526,7 +527,12 @@ def llms_research(publications: list[Publication]) -> list[str]:
     lines = []
     for pub in research:
         authors = ", ".join(str(a) for a in pub.authors if str(a))
-        lines.append(f"- [{pub.title}]({pub.url or '#'}): {authors} ({pub.year})")
+        url = pub.reference_url
+        title = f"[{pub.title}]({url})" if url else pub.title
+        citation = f"{authors} ({pub.year})"
+        if pub.doi:
+            citation += f". DOI: {pub.doi}"
+        lines.append(f"- {title}: {citation}")
     return lines
 
 
@@ -605,7 +611,7 @@ def write_llms_txt(
     base_url = read_base_url(site_dir)
     llms_content = build_llms_txt(publications, courses, config, base_url)
     for name in ("llms.txt", "ai.txt"):
-        (site_dir / "static" / name).write_text(llms_content)
+        write_if_changed(site_dir / "static" / name, llms_content)
     log.info("Generated llms.txt, ai.txt")
 
 

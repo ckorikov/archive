@@ -5,13 +5,16 @@ from pathlib import Path
 import yaml
 
 from generate import (
+    bucket_by_tags,
     compute_courses,
     curate_tags,
     filter_publications,
     generate_about,
+    group_items,
     pub_to_item,
     quote_block,
     strip_shortcodes,
+    write_if_changed,
 )
 from models import ArchiveConfig, Author, Group, Organization, Publication, SiteConfig
 
@@ -189,3 +192,23 @@ class TestLectureVsSeries:
         assert filter_publications([lecture], make_config(), has_course=True) == [lecture]
         [course] = compute_courses([lecture], make_config())
         assert [lec.id for lec in course.lectures] == [lecture.id]
+
+
+def test_group_and_filter_match_tags_case_insensitively() -> None:
+    config = make_config([Group(name="Research", tags=["casimir"])])
+    pub = Publication(id="P", type="journalArticle", year=2025, title="T", tags=["CASIMIR"])
+    assert filter_publications([pub], config, tag="Casimir") == [pub]
+    assert [group["name"] for group in group_items([pub], [], config)] == ["Research"]
+
+
+def test_unmatched_duplicate_is_only_bucketed_once() -> None:
+    assert bucket_by_tags([("P", set(), 1), ("P", set(), 2)], [{"ai"}]) == [[], [1]]
+
+
+def test_unchanged_generated_file_is_not_rewritten(tmp_path: Path) -> None:
+    path = tmp_path / "generated.md"
+    write_if_changed(path, "same")
+    path.touch()
+    before = path.stat().st_mtime_ns
+    write_if_changed(path, "same")
+    assert path.stat().st_mtime_ns == before

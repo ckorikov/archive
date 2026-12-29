@@ -5,12 +5,24 @@ Content is generated from a Zotero library; the repository holds only the pipeli
 
 ## Pipeline
 
-- **fetch** — pull items from the Zotero API into `site/static/data/publications.json`
+- **fetch** — pull items from the Zotero API into `site/static/data/publications.json`, resolve short DOI aliases and enrich author ORCIDs from Crossref
 - **validate** — check the data against the Pydantic schema + editorial rules
 - **generate** — render Hugo content (`site/content/`) from `publications.json` + `archive.yaml`
 - **Hugo** — build the static site into `public/`
 
 Source of truth is `archive.yaml` (about, contacts, groups, sections) + the Zotero library. Generated content under `site/content/` is **not** committed.
+
+## Scientific metadata
+
+The public JSON catalog includes DOI (and original short DOI), arXiv identifiers,
+abstracts, journal and proceedings details, rights, licenses, author ORCIDs and
+related publication identifiers. Bibliographic fields and abstracts come from
+Zotero. Author ORCIDs are supplemented from Crossref for unique matching names
+on the same DOI; short DOI aliases are resolved through the DOI Foundation.
+Both services are best-effort. Missing fields and unknown open-access status
+are represented by `null`. An openly accessible preprint does not imply that
+its published version is openly accessible. The `artifacts` array preserves
+source record IDs and identifiers for merged related records.
 
 ## CI
 
