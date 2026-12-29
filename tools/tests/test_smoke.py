@@ -195,3 +195,43 @@ def test_markdown_variants_and_llms_index_are_optional(page: Page) -> None:
     assert index.startswith("# Constantine Korikov — Archive\n\n> ")
     assert "Base URL: https://korikov.cc/" in index
     assert "https://korikov.cc/teaching/2026-mipt-effective-ai-2026/index.md" in index
+
+
+def test_rss_catalog_and_topic_feeds(page: Page) -> None:
+    import json
+    from xml.etree import ElementTree as ET
+
+    page.goto(BASE_URL + "/")
+    href = page.locator('link[rel="alternate"][type="application/rss+xml"]').get_attribute("href")
+    response = page.request.get(href)
+    assert response.ok
+    items = ET.fromstring(response.text()).findall("./channel/item")
+    catalog = page.request.get(BASE_URL + "/data/publications.json")
+    publications = json.loads(catalog.text())["publications"]
+    pub_ids = {f"https://korikov.cc/#publication-{pub['id']}" for pub in publications}
+    assert pub_ids <= {item.findtext("guid") for item in items}
+    assert len(items) == len({item.findtext("guid") for item in items})
+    for path in ("/casimir/", "/ai/"):
+        page.goto(BASE_URL + path)
+        response = page.request.get(BASE_URL + path + "index.xml")
+        assert response.ok
+        items = ET.fromstring(response.text()).findall("./channel/item")
+        assert len(items) == page.locator(".item").count() > 0
+
+
+def test_rss_course_feed_and_undated_tool(page: Page) -> None:
+    from xml.etree import ElementTree as ET
+
+    path = "/teaching/2026-mipt-effective-ai-2026/"
+    page.goto(BASE_URL + path)
+    href = page.locator('link[rel="alternate"][type="application/rss+xml"]').get_attribute("href")
+    response = page.request.get(href)
+    assert response.ok
+    items = ET.fromstring(response.text()).findall("./channel/item")
+    assert len(items) == page.locator(".syllabus .lecture").count()
+    page.goto(BASE_URL + "/about/")
+    expect(page.locator('link[type="application/rss+xml"]')).to_have_count(0)
+    response = page.request.get(BASE_URL + "/tools/index.xml")
+    assert response.ok
+    [tool] = ET.fromstring(response.text()).findall("./channel/item")
+    assert tool.findtext("pubDate") is None

@@ -20,6 +20,7 @@ from build_markdown import (
 from build_markdown import build_llms_txt as build_llms_txt
 from build_markdown import quote_block as quote_block
 from build_markdown import strip_shortcodes as strip_shortcodes
+from build_rss import build_catalog_feed
 from build_schema import SchemaCatalog, schema_fields
 from models import (
     ArchiveConfig,
@@ -32,6 +33,7 @@ from models import (
     get_content_dir,
     get_static_data_dir,
 )
+from resolve_urls import course_path
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 log = logging.getLogger(__name__)
@@ -327,6 +329,9 @@ def generate_index(
         ),
     }
     data["markdown_text"] = build_index_markdown(data, schema.base_url)
+    data["rss_xml"] = build_catalog_feed(
+        publications, courses, config, schema.base_url, "/", "Publications", include_courses=True
+    )
     path = write_frontmatter(content_dir / "_index.md", data)
 
     counts = ", ".join(f"{g['name']}: {sum(len(y['items']) for y in g['items'])}" for g in groups_data)
@@ -361,6 +366,9 @@ def generate_section(
     }
 
     data["markdown_text"] = build_section_markdown(data, schema.base_url, section.path)
+    data["rss_xml"] = build_catalog_feed(
+        publications, schema.courses, config, schema.base_url, section.path, section.label
+    )
     path = write_frontmatter(content_dir / clean_path / "_index.md", data)
     log.info(f"Generated {clean_path}/_index.md ({len(publications)} publications)")
     return path
@@ -377,6 +385,7 @@ def generate_course_page(
         "title": config.normalize(course.name),
         "type": "course",
         "layout": "course/single",
+        "outputs": ["HTML", "Schema", "Markdown", "RSS"],
         "date": latest_pub_date(course.lectures),
         "slug": course.slug,
         "school": course.school,
@@ -387,6 +396,9 @@ def generate_course_page(
     }
     page_data = with_description(course_data, course, config)
     page_data["markdown_text"] = build_course_markdown(page_data, schema.base_url)
+    page_data["rss_xml"] = build_catalog_feed(
+        course.lectures, [course], config, schema.base_url, course_path(course.slug), course.name
+    )
     return write_frontmatter(teaching_dir / f"{course.slug}.md", page_data)
 
 
@@ -427,6 +439,9 @@ def generate_teaching(
         ),
     }
     data["markdown_text"] = build_teaching_markdown(data, schema.base_url)
+    data["rss_xml"] = build_catalog_feed(
+        all_lectures, courses, config, schema.base_url, "/teaching/", "Teaching", include_courses=True
+    )
     paths = [write_frontmatter(teaching_dir / "_index.md", data)]
     log.info(f"Generated teaching/_index.md ({len(courses)} courses)")
     paths.extend(generate_course_page(teaching_dir, course, config, schema) for course in courses)
@@ -467,6 +482,7 @@ def generate_about(content_dir: Path, config: ArchiveConfig, base_url: str | Non
     data: dict[str, Any] = {
         "title": "About",
         "type": "about",
+        "outputs": ["HTML", "Schema", "Markdown"],
         "contacts": contacts,
     }
     if config.site.job_title:

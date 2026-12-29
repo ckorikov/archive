@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
-from models import ArchiveConfig, Author, Course, Publication
+from models import ArchiveConfig, Author, Course, Publication, format_partial_date
 from resolve_urls import course_path, page_url, publication_url
 
 # Zotero item types and the archive's website-type overrides.
@@ -41,16 +41,6 @@ def compact(node: dict[str, Any]) -> dict[str, Any]:
 def identifier(name: str, value: str) -> dict[str, str]:
     """A named identifier rather than an ambiguous bare string."""
     return {"@type": "PropertyValue", "propertyID": name, "value": value}
-
-
-def date_text(publication: Publication) -> str:
-    """Preserve Zotero date precision without inventing a month or day."""
-    parts = [f"{publication.year:04d}"]
-    if publication.month:
-        parts.append(f"{publication.month:02d}")
-        if publication.day:
-            parts.append(f"{publication.day:02d}")
-    return "-".join(parts)
 
 
 def organization(name: str) -> dict[str, str]:
@@ -165,7 +155,7 @@ class SchemaCatalog:
                 {
                     "identifier": ids,
                     "author": [self.author_node(author) for author in publication.authors if str(author)],
-                    "datePublished": date_text(publication),
+                    "datePublished": format_partial_date(publication.date_sort_key),
                     "inLanguage": {"russian": "ru", "english": "en"}.get(publication.language, publication.language),
                     "publisher": organization(publication.publisher) if publication.publisher else None,
                     "isAccessibleForFree": publication.open_access,

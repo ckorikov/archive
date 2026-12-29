@@ -121,7 +121,7 @@ def llms_data_links(base_url: str) -> list[str]:
         f"- {markdown_link('Catalog', f'{base_url}/data/publications.json')}: Abstracts and identifiers.",
         f"- {markdown_link('JSON-LD', schema_url(base_url))}: Identities and relationships.",
         f"- {markdown_link('Sitemap', f'{base_url}/sitemap.xml')}: HTML page addresses.",
-        f"- {markdown_link('RSS', f'{base_url}/index.xml')}: Site page updates.",
+        f"- {markdown_link('RSS', f'{base_url}/index.xml')}: Publications and course updates.",
     ]
 
 

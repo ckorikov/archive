@@ -400,6 +400,17 @@ class PublicationsData(BaseModel):
                 temporary.unlink(missing_ok=True)
 
 
+def format_partial_date(parts: tuple[int, int, int]) -> str:
+    """Serialize the date using only the precision supplied by the source."""
+    year, month, day = parts
+    text = f"{year:04d}"
+    if month:
+        text += f"-{month:02d}"
+        if day:
+            text += f"-{day:02d}"
+    return text
+
+
 def catalog_stats(publications: list[Publication], course_count: int) -> dict[str, int]:
     """Shared publication and course statistics for the generator and validator."""
     years = [p.year for p in publications]

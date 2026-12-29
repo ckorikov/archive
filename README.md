@@ -52,6 +52,15 @@ profile, publication sections, courses, data exports and external profiles.
 Every HTML page advertises its Markdown representation using `rel="alternate"`
 and the site index using `rel="describedby"`. These files are fetched on demand.
 
+## RSS feeds
+
+`tools/build_rss.py` generates RSS 2.0 from the publication catalog. The root
+feed contains every publication and the course summaries. Topic feeds use the
+same filters as their HTML sections, and teaching and individual course feeds
+include lecture materials. Each item includes a stable GUID, source link,
+authors, tags and available citation metadata. Complete dates are emitted as
+RSS `pubDate`; partial dates retain their original precision via `dc:date`.
+
 ## CI
 
 Two GitHub Actions workflows:

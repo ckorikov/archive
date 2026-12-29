@@ -8,7 +8,7 @@ UV_RUN := uv run --locked --project $(TOOLS_DIR)
 PUBLICATIONS := $(STATIC_DATA_DIR)/publications.json
 CONFIG := archive.yaml
 CONTENT_STAMP := $(CONTENT_DIR)/.stamp
-GENERATOR_SOURCES := $(addprefix $(TOOLS_DIR)/,generate.py build_schema.py build_markdown.py resolve_urls.py models.py validate.py uv.lock)
+GENERATOR_SOURCES := $(addprefix $(TOOLS_DIR)/,generate.py build_schema.py build_markdown.py build_rss.py resolve_urls.py models.py validate.py uv.lock)
 GENERATED_CONTENT := $(addprefix $(CONTENT_DIR)/,$(shell cat $(CONTENT_STAMP) 2>/dev/null))
 GENERATED_FILES := $(CONTENT_DIR)/_index.md $(CONTENT_DIR)/about/_index.md $(GENERATED_CONTENT) $(SITE_DIR)/static/llms.txt $(SITE_DIR)/static/ai.txt
 
