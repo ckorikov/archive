@@ -10,6 +10,8 @@ from tempfile import NamedTemporaryFile
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from resolve_urls import doi_url
+
 # BGN/PCGN-style romanization: matches how names appear in publications
 # ("Юрий" -> "yuriy", not "jurij").
 CYRILLIC_TO_LATIN: dict[str, str] = {
@@ -161,7 +163,7 @@ class Publication(BaseModel):
         if self.url and self.url.strip() not in {"", "#"}:
             return self.url.strip()
         if self.doi:
-            return f"https://doi.org/{self.doi}"
+            return doi_url(self.doi)
         if self.arxiv_id:
             return f"https://arxiv.org/abs/{self.arxiv_id}"
         return None
@@ -255,6 +257,11 @@ class Course(BaseModel):
         if not self.lectures:
             return (0, 0, 0)
         return max(lec.date_sort_key for lec in self.lectures)
+
+
+def index_lecture_courses(courses: Iterable[Course]) -> dict[str, Course]:
+    """Match lecture IDs to their canonical course in every output format."""
+    return {lecture.id: course for course in courses for lecture in course.lectures}
 
 
 class CourseConfig(BaseModel):

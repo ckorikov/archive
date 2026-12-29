@@ -20,7 +20,7 @@ from build_markdown import (
 from build_markdown import build_llms_txt as build_llms_txt
 from build_markdown import quote_block as quote_block
 from build_markdown import strip_shortcodes as strip_shortcodes
-from build_rss import build_catalog_feed
+from build_rss import RSSCatalog
 from build_schema import SchemaCatalog, schema_fields
 from models import (
     ArchiveConfig,
@@ -300,6 +300,7 @@ def generate_index(
     courses: list[Course],
     config: ArchiveConfig,
     schema: SchemaCatalog,
+    rss: RSSCatalog,
 ) -> Path:
     """Generate main index page with groups, stats, and nav."""
     standalone = filter_publications(publications, config, has_course=False)
@@ -329,9 +330,7 @@ def generate_index(
         ),
     }
     data["markdown_text"] = build_index_markdown(data, schema.base_url)
-    data["rss_xml"] = build_catalog_feed(
-        publications, courses, config, schema.base_url, "/", "Publications", include_courses=True
-    )
+    data["rss_xml"] = rss.feed("/", "Publications", publications, courses)
     path = write_frontmatter(content_dir / "_index.md", data)
 
     counts = ", ".join(f"{g['name']}: {sum(len(y['items']) for y in g['items'])}" for g in groups_data)
@@ -345,6 +344,7 @@ def generate_section(
     publications: list[Publication],
     config: ArchiveConfig,
     schema: SchemaCatalog,
+    rss: RSSCatalog,
 ) -> Path | None:
     """Generate a section index page with grouped publications."""
     clean_path = section.path.strip("/")
@@ -366,9 +366,7 @@ def generate_section(
     }
 
     data["markdown_text"] = build_section_markdown(data, schema.base_url, section.path)
-    data["rss_xml"] = build_catalog_feed(
-        publications, schema.courses, config, schema.base_url, section.path, section.label
-    )
+    data["rss_xml"] = rss.feed(section.path, section.label, publications)
     path = write_frontmatter(content_dir / clean_path / "_index.md", data)
     log.info(f"Generated {clean_path}/_index.md ({len(publications)} publications)")
     return path
@@ -379,6 +377,7 @@ def generate_course_page(
     course: Course,
     config: ArchiveConfig,
     schema: SchemaCatalog,
+    rss: RSSCatalog,
 ) -> Path:
     """Generate individual course page."""
     course_data: dict = {
@@ -396,9 +395,7 @@ def generate_course_page(
     }
     page_data = with_description(course_data, course, config)
     page_data["markdown_text"] = build_course_markdown(page_data, schema.base_url)
-    page_data["rss_xml"] = build_catalog_feed(
-        course.lectures, [course], config, schema.base_url, course_path(course.slug), course.name
-    )
+    page_data["rss_xml"] = rss.feed(course_path(course.slug), course.name, course.lectures)
     return write_frontmatter(teaching_dir / f"{course.slug}.md", page_data)
 
 
@@ -413,6 +410,7 @@ def generate_teaching(
     courses: list[Course],
     config: ArchiveConfig,
     schema: SchemaCatalog,
+    rss: RSSCatalog,
 ) -> list[Path]:
     """Generate teaching section with course pages."""
     teaching_dir = content_dir / "teaching"
@@ -439,12 +437,10 @@ def generate_teaching(
         ),
     }
     data["markdown_text"] = build_teaching_markdown(data, schema.base_url)
-    data["rss_xml"] = build_catalog_feed(
-        all_lectures, courses, config, schema.base_url, "/teaching/", "Teaching", include_courses=True
-    )
+    data["rss_xml"] = rss.feed("/teaching/", "Teaching", all_lectures, courses)
     paths = [write_frontmatter(teaching_dir / "_index.md", data)]
     log.info(f"Generated teaching/_index.md ({len(courses)} courses)")
-    paths.extend(generate_course_page(teaching_dir, course, config, schema) for course in courses)
+    paths.extend(generate_course_page(teaching_dir, course, config, schema, rss) for course in courses)
     log.info(f"Generated {len(courses)} course pages")
     return paths
 
@@ -513,9 +509,11 @@ def generate_all(
     content_dir.mkdir(parents=True, exist_ok=True)
     courses = compute_courses(publications, config)
 
-    schema = SchemaCatalog(read_base_url(content_dir.parent), config, publications, courses)
-    paths = [generate_index(content_dir, publications, courses, config, schema)]
-    paths.extend(generate_sections(content_dir, publications, courses, config, schema))
+    base_url = read_base_url(content_dir.parent)
+    schema = SchemaCatalog(base_url, config, publications, courses)
+    rss = RSSCatalog(base_url, config, publications, courses)
+    paths = [generate_index(content_dir, publications, courses, config, schema, rss)]
+    paths.extend(generate_sections(content_dir, publications, courses, config, schema, rss))
     paths.append(generate_about(content_dir, config, schema.base_url))
     write_llms_txt(content_dir.parent, publications, courses, config, schema.base_url)
     # Record only successfully generated source pages so Make detects missing files.
@@ -529,6 +527,7 @@ def generate_sections(
     courses: list[Course],
     config: ArchiveConfig,
     schema: SchemaCatalog,
+    rss: RSSCatalog,
 ) -> list[Path]:
     """Generate every non-root section; the course section becomes Teaching."""
     paths: list[Path] = []
@@ -536,10 +535,10 @@ def generate_sections(
         if section.path == "/":
             continue
         if section.filter and section.filter.has_course:
-            paths.extend(generate_teaching(content_dir, courses, config, schema))
+            paths.extend(generate_teaching(content_dir, courses, config, schema, rss))
             continue
         section_pubs = section_publications(section, publications, config)
-        if path := generate_section(content_dir, section, section_pubs, config, schema):
+        if path := generate_section(content_dir, section, section_pubs, config, schema, rss):
             paths.append(path)
     return paths
 

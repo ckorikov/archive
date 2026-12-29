@@ -3,7 +3,7 @@
 from email.utils import parsedate_to_datetime
 from xml.etree import ElementTree as ET
 
-from build_rss import ATOM, DC, build_catalog_feed
+from build_rss import ATOM, DC, RSSCatalog
 from models import ArchiveConfig, Artifact, Author, Course, Publication, SiteConfig
 
 BASE = "https://example.org"
@@ -14,9 +14,9 @@ NS = {"dc": DC, "atom": ATOM}
 def feed(
     publications: list[Publication], courses: list[Course] | None = None, path: str = "/", include_courses: bool = False
 ) -> ET.Element:
-    return ET.fromstring(
-        build_catalog_feed(publications, courses or [], CONFIG, BASE, path, "Archive", include_courses=include_courses)
-    )
+    all_courses = courses or []
+    catalog = RSSCatalog(BASE, CONFIG, publications, all_courses)
+    return ET.fromstring(catalog.feed(path, "Archive", publications, all_courses if include_courses else ()))
 
 
 def test_publication_feed_preserves_citation_and_escapes_content() -> None:
@@ -88,3 +88,31 @@ def test_same_publication_guid_on_archive_and_course_feeds() -> None:
 def test_duplicate_ids_do_not_produce_duplicate_items() -> None:
     pub = Publication(id="P", type="journalArticle", year=2026, title="Paper")
     assert len(feed([pub, pub]).findall("./channel/item")) == 1
+
+
+def test_feed_catalog_reuses_prepared_entries(monkeypatch) -> None:
+    from build_rss import publication_item
+
+    calls = []
+
+    def count(publication, *args):
+        calls.append(publication.id)
+        return publication_item(publication, *args)
+
+    monkeypatch.setattr("build_rss.publication_item", count)
+    publication = Publication(id="P", type="journalArticle", year=2026, title="Paper")
+    catalog = RSSCatalog(BASE, CONFIG, [publication], [])
+    first = ET.fromstring(catalog.feed("/", "Archive", [publication]))
+    second = ET.fromstring(catalog.feed("/ai/", "AI", [publication]))
+    assert calls == ["P"]
+    assert ET.tostring(first.find("./channel/item")) == ET.tostring(second.find("./channel/item"))
+
+
+def test_distinct_duplicate_id_records_keep_selected_metadata() -> None:
+    old = Publication(id="P", type="journalArticle", year=2024, title="Old")
+    new = Publication(id="P", type="journalArticle", year=2026, title="New")
+    catalog = RSSCatalog(BASE, CONFIG, [old, new], [])
+    all_items = ET.fromstring(catalog.feed("/", "Archive", [old, new])).findall("./channel/item")
+    assert [item.findtext("title") for item in all_items] == ["New"]
+    selected = ET.fromstring(catalog.feed("/topic/", "Topic", [old])).find("./channel/item")
+    assert selected.findtext("title") == "Old"

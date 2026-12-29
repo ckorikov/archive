@@ -5,7 +5,7 @@ from typing import Any
 from urllib.parse import urljoin
 
 from models import ArchiveConfig, Contacts, Course, Publication, catalog_stats
-from resolve_urls import course_path, markdown_url, page_url, publication_url, schema_url
+from resolve_urls import course_path, doi_url, markdown_url, page_url, publication_url, rss_url, schema_url
 
 SHORTCODE = re.compile(r"\{\{<(.*?)>\}\}", re.DOTALL)
 
@@ -121,7 +121,7 @@ def llms_data_links(base_url: str) -> list[str]:
         f"- {markdown_link('Catalog', f'{base_url}/data/publications.json')}: Abstracts and identifiers.",
         f"- {markdown_link('JSON-LD', schema_url(base_url))}: Identities and relationships.",
         f"- {markdown_link('Sitemap', f'{base_url}/sitemap.xml')}: HTML page addresses.",
-        f"- {markdown_link('RSS', f'{base_url}/index.xml')}: Publications and course updates.",
+        f"- {markdown_link('RSS', rss_url(base_url))}: Publications and course updates.",
     ]
 
 
@@ -147,7 +147,7 @@ def publication_line(item: dict[str, Any], base_url: str, path: str) -> str:
     if authors := item.get("authors"):
         parts.append(markdown_text(", ".join(authors)))
     if doi := item.get("doi"):
-        parts.append(markdown_link(f"DOI: {doi}", f"https://doi.org/{doi}"))
+        parts.append(markdown_link(f"DOI: {doi}", doi_url(doi)))
     if pdf := item.get("pdf"):
         parts.append(markdown_link("PDF", urljoin(page_url(base_url, path), pdf)))
     for artifact in item.get("artifacts", []):

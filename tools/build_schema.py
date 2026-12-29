@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
-from models import ArchiveConfig, Author, Course, Publication, format_partial_date
+from models import ArchiveConfig, Author, Course, Publication, format_partial_date, index_lecture_courses
 from resolve_urls import course_path, page_url, publication_url
 
 # Zotero item types and the archive's website-type overrides.
@@ -86,7 +86,7 @@ class SchemaCatalog:
         self.base_url = self.base_url.rstrip("/")
         self.by_id = {publication.id: publication for publication in self.publications}
         self.by_slug = {course.slug: course for course in self.courses}
-        self.lecture_courses = {lecture.id: course for course in self.courses for lecture in course.lectures}
+        self.lecture_courses = index_lecture_courses(self.courses)
 
     @property
     def person_id(self) -> str:
