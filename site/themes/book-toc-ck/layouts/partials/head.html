@@ -36,7 +36,6 @@
 {{/* Description */}}
 {{- $description := site.Params.description -}}
 {{- with .Description }}{{ $description = . }}{{ end -}}
-{{- with .Params.description }}{{ $description = . }}{{ end -}}
 {{- with $description }}
 <meta name="description" content="{{ . }}">
 {{- end }}
