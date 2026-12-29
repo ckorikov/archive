@@ -53,25 +53,53 @@ courses:
       представления, архитектура трансформеров, сжатие и ускорение LLM,
       аппаратные оптимизации.
   - slug: 2025-mipt-effective-ai-2025
-    description: ""
+    description: >-
+      Методы ускорения матричных вычислений и нейронных сетей,
+      алгоритмические и аппаратные оптимизации, архитектура и ускорение
+      трансформеров.
   - slug: 2022-polytech-informatika-2022
-    description: ""
+    description: >-
+      Основы программирования на C++, архитектура компьютеров, алгоритмы
+      поиска и сортировки, структуры данных, объектно-ориентированное
+      программирование и контроль версий.
   - slug: 2020-polytech-informatika-2020
-    description: ""
+    description: >-
+      Основы программирования на Python, работа с Bash и Git, алгоритмы
+      и структуры данных, история информационных технологий.
   - slug: 2019-polytech-informatika-2019
-    description: ""
-  - slug: 2019-polytech-vvedenie-v-professionalnuju-dejatelnost-2019
-    description: ""
+    description: >-
+      Проектирование алгоритмов, абстрактные типы данных, деревья и графы,
+      представление чисел, параллельное программирование и практики
+      разработки программного обеспечения.
+  - slug: 2019-polytech-vvedenie-v-professionalnuyu-deyatelnost-2019
+    description: >-
+      Знакомство с инженерными профессиями, рынком труда и профессиональными
+      навыками, основы электрических цепей постоянного и переменного тока.
   - slug: 2019-online-python-bar-review
-    description: ""
+    description: >-
+      Продвинутые возможности Python: замыкания, декораторы, итераторы,
+      генераторы, функциональное программирование, контейнеры и тензорные
+      вычисления в машинном обучении.
   - slug: 2019-jiangsu-normal-university-raspoznavanie-iskusstvennym-intellektom-2019
-    description: ""
-  - slug: 2019-jiangsu-normal-university-poluprovodnikovyj-fotoelektricheskij-material-2019
-    description: ""
-  - slug: 2015-polytech-informatsionnye-tehnologii-v-tehnicheskoj-fizike-2015
-    description: ""
+    description: >-
+      Основы распознавания образов и статистической классификации,
+      перцептроны и нейронные сети, градиентный спуск, обратное
+      распространение ошибки и реализация моделей на Python с Keras.
+  - slug: 2019-jiangsu-normal-university-poluprovodnikovyy-fotoelektricheskiy-material-2019
+    description: >-
+      Физика полупроводников: зонная структура, электропроводность,
+      p–n-переходы, диоды и транзисторы, свойства графена и квантовые
+      эффекты в низкоразмерных структурах.
+  - slug: 2015-polytech-informatsionnye-tekhnologii-v-tekhnicheskoy-fizike-2015
+    description: >-
+      Вычислительные методы в технической физике: компьютерная арифметика,
+      программные инструменты, алгоритмы и оценка их сложности, оптимизация,
+      подготовка научных отчётов и презентаций.
   - slug: 2014-polytech-tex-2014
-    description: ""
+    description: >-
+      Подготовка научных и технических документов в TeX и LaTeX:
+      кодировки и форматы текста, структура документов, макросы,
+      окружения и системы контроля версий.
 
 sections:
   - path: "/"
