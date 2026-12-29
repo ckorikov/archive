@@ -12,7 +12,11 @@ from pyzotero import zotero
 def get_publications_hash(library_id: int, library_type: str, api_key: str) -> str:
     """Fetch publication versions from Zotero and return their SHA256 hash."""
     zt = zotero.Zotero(library_id, library_type, api_key)
-    versions: dict[str, int] = zt.publications(format="versions")
+    versions = zt.publications(format="versions")
+    if not isinstance(versions, dict) or any(
+        not isinstance(key, str) or not isinstance(version, int) for key, version in versions.items()
+    ):
+        raise RuntimeError("Unexpected Zotero publication versions response")
     canonical = json.dumps(versions, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()
 

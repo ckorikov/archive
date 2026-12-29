@@ -87,9 +87,8 @@ def rasterize(svg: Path, out_dir: Path) -> None:
     """Render PNG sizes with rsvg-convert, then pack 16+32 into favicon.ico."""
     for name, px in PNG_SIZES.items():
         subprocess.run(["rsvg-convert", "-w", str(px), "-h", str(px), str(svg), "-o", str(out_dir / name)], check=True)
-    small = Image.open(out_dir / "favicon-16x16.png")
-    big = Image.open(out_dir / "favicon-32x32.png")
-    big.save(out_dir / "favicon.ico", sizes=[(32, 32), (16, 16)], append_images=[small])
+    with Image.open(out_dir / "favicon-16x16.png") as small, Image.open(out_dir / "favicon-32x32.png") as big:
+        big.save(out_dir / "favicon.ico", sizes=[(32, 32), (16, 16)], append_images=[small])
 
 
 @click.command()

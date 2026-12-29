@@ -19,13 +19,16 @@ def main() -> None:
     apply = "--apply" in sys.argv
     folder = Path(args[0]) if args else Path(".")
 
-    files = sorted(p for p in folder.iterdir() if p.suffix.lower() == ".pdf")
+    files = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() == ".pdf")
     if not files:
         sys.exit(f"No PDF files in {folder.resolve()}")
 
     plan, targets = [], set()
     for p in files:
-        new_name = slugify(p.stem) + p.suffix.lower()
+        stem = slugify(p.stem)
+        if not stem:
+            sys.exit(f"Cannot generate a URL-safe name for {p.name}")
+        new_name = stem + p.suffix.lower()
         if new_name == p.name:
             continue
         if new_name in targets or (folder / new_name).exists():
