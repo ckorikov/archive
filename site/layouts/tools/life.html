@@ -1,0 +1,111 @@
+{{ define "main" }}
+{{ partial "tool_header.html" . }}
+<form class="life-form" method="get">
+    <label>
+        Start date
+        <input type="date" name="start" required>
+    </label>
+    <label>
+        Current date
+        <input type="date" name="current" required>
+    </label>
+    <button type="submit">Show</button>
+</form>
+<p id="life-status" class="life-status" role="status"></p>
+<div id="life-grid" class="life-grid" aria-hidden="true"></div>
+<noscript>Enable JavaScript to calculate the weeks.</noscript>
+<style>
+    .life-form {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: end;
+      gap: var(--space-md);
+      margin-bottom: var(--space-md);
+    }
+    .life-form label {
+      flex: 1 1 9rem;
+      display: grid;
+      gap: var(--space-xs);
+      color: var(--c-ink-medium);
+      font-size: var(--text-sm);
+    }
+    .life-form input,
+    .life-form button {
+      min-height: 44px;
+      min-width: 0;
+      padding: var(--space-xs) var(--space-sm);
+      border: 1px solid var(--c-ink-medium);
+      background: transparent;
+      color: var(--c-ink);
+      font: inherit;
+    }
+    .life-form button { cursor: pointer; }
+    .life-form input:focus-visible,
+    .life-form button:focus-visible {
+      outline: 2px solid var(--c-accent);
+      outline-offset: 2px;
+    }
+    .life-status {
+      color: var(--c-ink-medium);
+      font-size: var(--text-sm);
+      margin-bottom: var(--space-md);
+      font-variant-numeric: lining-nums tabular-nums;
+    }
+    .life-grid {
+      display: grid;
+      grid-template-columns: repeat(52, minmax(0, 1fr));
+      gap: 2px;
+    }
+    .life-week {
+      aspect-ratio: 1;
+      border: 1px solid var(--c-ink-medium);
+    }
+    .life-week.is-past {
+      background: var(--c-ink);
+      border-color: var(--c-ink);
+    }
+    .life-week.is-current {
+      background: var(--c-accent);
+      border-color: var(--c-accent);
+      animation: life-blink 1.5s ease-in-out infinite alternate;
+    }
+    @keyframes life-blink {
+      to { opacity: 0.2; }
+    }
+    @media (max-width: 540px) {
+      .life-grid { gap: 1px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .life-week.is-current { animation: none; }
+    }
+</style>
+{{- with .Resources.Get "life.js" | minify | fingerprint }}
+<script type="module">
+    import { lifeWeeks, today } from "{{ .RelPermalink }}";
+
+    const params = new URLSearchParams(location.search);
+    const start = params.get("start") ?? today();
+    const current = params.get("current") ?? today();
+    document.querySelector('[name="start"]').value = start;
+    document.querySelector('[name="current"]').value = current;
+    const status = document.getElementById("life-status");
+    const grid = document.getElementById("life-grid");
+
+    try {
+      const { elapsed, total, remaining } = lifeWeeks(start, current);
+      status.textContent = `${elapsed} weeks completed · Week ${elapsed + 1} of ${total} · ${remaining} weeks ahead`;
+      const weeks = document.createDocumentFragment();
+      for (let i = 0; i < total; i++) {
+        const week = document.createElement("span");
+        week.className = "life-week";
+        if (i < elapsed) week.classList.add("is-past");
+        if (i === elapsed) week.classList.add("is-current");
+        weeks.append(week);
+      }
+      grid.append(weeks);
+    } catch (error) {
+      status.textContent = error.message;
+    }
+</script>
+{{- end }}
+{{ end }}

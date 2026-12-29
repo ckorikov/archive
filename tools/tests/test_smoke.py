@@ -93,6 +93,29 @@ def test_kbd_fields_keep_min_height(page: Page) -> None:
     assert page.locator("#kbd-en").evaluate("el => el.offsetHeight") > 40
 
 
+def test_life_weeks_and_date_parameters(page: Page) -> None:
+    page.goto(BASE_URL + "/tools/life/?start=2000-01-01&current=2000-01-15")
+    expect(page.locator(".life-week")).to_have_count(5218)
+    expect(page.locator(".life-week.is-past")).to_have_count(2)
+    expect(page.locator(".life-week.is-current")).to_have_count(1)
+    expect(page.locator(".life-week").nth(2)).to_have_class("life-week is-current")
+    expect(page.locator(".life-week").nth(3)).to_have_class("life-week")
+    expect(page.locator('input[name="start"]')).to_have_value("2000-01-01")
+    page.locator('input[name="current"]').fill("2000-01-22")
+    page.get_by_role("button", name="Show").click()
+    expect(page.locator(".life-week.is-past")).to_have_count(3)
+    assert "current=2000-01-22" in page.url
+
+
+def test_life_reduced_motion_and_invalid_date(page: Page) -> None:
+    page.emulate_media(reduced_motion="reduce")
+    page.goto(BASE_URL + "/tools/life/?start=2000-01-01&current=2000-01-15")
+    expect(page.locator(".life-week.is-current")).to_have_css("animation-name", "none")
+    page.goto(BASE_URL + "/tools/life/?start=2000-01-01&current=1999-12-31")
+    expect(page.locator("#life-status")).to_contain_text("on or after")
+    expect(page.locator(".life-week")).to_have_count(0)
+
+
 def test_schema_graph_links_visible_entities(page: Page) -> None:
     import json
 
@@ -233,5 +256,6 @@ def test_rss_course_feed_and_undated_tool(page: Page) -> None:
     expect(page.locator('link[type="application/rss+xml"]')).to_have_count(0)
     response = page.request.get(BASE_URL + "/tools/index.xml")
     assert response.ok
-    [tool] = ET.fromstring(response.text()).findall("./channel/item")
-    assert tool.findtext("pubDate") is None
+    items = ET.fromstring(response.text()).findall("./channel/item")
+    assert {item.findtext("title") for item in items} == {"kbd", "life"}
+    assert all(item.findtext("pubDate") is None for item in items)
