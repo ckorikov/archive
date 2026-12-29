@@ -3,7 +3,7 @@ SITE_DIR := site
 TOOLS_DIR := tools
 CONTENT_DIR := $(SITE_DIR)/content
 DEPLOYMENT_DIR := public
-UV_RUN := uv run --project $(TOOLS_DIR)
+UV_RUN := uv run --locked --project $(TOOLS_DIR)
 
 PUBLICATIONS := $(STATIC_DATA_DIR)/publications.json
 CONFIG := archive.yaml
@@ -17,7 +17,7 @@ help:
 	@echo "Usage: make [target]"
 	@echo ""
 	@echo "Targets:"
-	@echo "  build     Build site to docs/ for GitHub Pages"
+	@echo "  build     Build site to public/ for GitHub Pages"
 	@echo "  deploy    Clean and rebuild (production)"
 	@echo "  serve     Start dev server with drafts"
 	@echo "  clean     Remove generated files"
@@ -50,16 +50,17 @@ favicon:
 	$(UV_RUN) $(TOOLS_DIR)/favicon.py --output $(SITE_DIR)/static
 
 # Incremental build via stamp file
-$(CONTENT_STAMP): $(PUBLICATIONS) $(CONFIG)
+$(CONTENT_STAMP): $(PUBLICATIONS) $(CONFIG) $(TOOLS_DIR)/generate.py $(TOOLS_DIR)/models.py $(TOOLS_DIR)/validate.py $(TOOLS_DIR)/uv.lock $(SITE_DIR)/hugo.toml Makefile
 	$(MAKE) generate
 	touch $@
 
-# Build to docs/ for GitHub Pages
+# Build to public/ for GitHub Pages
 build: $(CONTENT_STAMP)
 	$(UV_RUN) hugo --source $(SITE_DIR) --minify --destination $(CURDIR)/$(DEPLOYMENT_DIR)
 
 # Alias for build (production deploy)
-deploy: clean build
+deploy: clean
+	$(MAKE) build
 
 # Dev server with drafts
 serve: $(CONTENT_STAMP)
