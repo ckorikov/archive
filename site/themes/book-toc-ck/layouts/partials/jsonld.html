@@ -1,28 +1,6 @@
-{{- $graph := partial "jsonld_graph.html" . -}}
-{{- if .OutputFormats.Get "Schema" -}}
-  {{- $summary := slice -}}
-  {{- $teachingList := eq .Layout "teaching/list" -}}
-  {{- range $graph -}}
-    {{- $entity := . -}}
-    {{- if and $teachingList (in (index . "@id") "#publication-") -}}
-      {{- continue -}}
-    {{- end -}}
-    {{- if in (index . "@id") "#publication-" -}}
-      {{- $entity = dict "@id" (index . "@id") "@type" (index . "@type") "name" .name -}}
-      {{- with .url }}{{ $entity = merge $entity (dict "url" .) }}{{ end -}}
-      {{- with .learningResourceType -}}
-        {{- $entity = merge $entity (dict "learningResourceType" .) -}}
-      {{- end -}}
-      {{- if and .isPartOf .learningResourceType }}{{ $entity = merge $entity (dict "isPartOf" .isPartOf) }}{{ end -}}
-    {{- else if and $teachingList (eq (index . "@type") "Course") -}}
-      {{- $entity = dict "@id" (index . "@id") "@type" "Course" "name" .name "url" .url -}}
-      {{- with .provider }}{{ $entity = merge $entity (dict "provider" .) }}{{ end -}}
-      {{- with .temporalCoverage }}{{ $entity = merge $entity (dict "temporalCoverage" .) }}{{ end -}}
-    {{- end -}}
-    {{- $summary = $summary | append $entity -}}
-  {{- end -}}
-  {{- $graph = $summary -}}
-{{- end -}}
+{{- $summary := false -}}
+{{- with .OutputFormats.Get "Schema" }}{{ $summary = true }}{{ end -}}
+{{- $graph := partial "jsonld_graph.html" (dict "page" . "summary" $summary) -}}
 <script type="application/ld+json">
 {{ jsonify (dict "@context" "https://schema.org" "@graph" $graph) | safeJS }}
 </script>

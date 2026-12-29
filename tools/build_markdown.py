@@ -5,6 +5,7 @@ from typing import Any
 from urllib.parse import urljoin
 
 from models import ArchiveConfig, Contacts, Course, Publication, catalog_stats
+from resolve_urls import course_path, markdown_url, page_url, publication_url, schema_url
 
 SHORTCODE = re.compile(r"\{\{<(.*?)>\}\}", re.DOTALL)
 
@@ -33,15 +34,6 @@ def markdown_link(label: str, url: str) -> str:
     for literal, encoded in ((" ", "%20"), ("(", "%28"), (")", "%29"), ("<", "%3C"), (">", "%3E")):
         url = url.replace(literal, encoded)
     return f"[{markdown_text(label)}]({url})"
-
-
-def page_url(base_url: str, path: str = "/") -> str:
-    base = base_url.rstrip("/")
-    return f"{base}/{path.strip('/')}/" if path.strip("/") else f"{base}/"
-
-
-def markdown_url(base_url: str, path: str = "/") -> str:
-    return f"{page_url(base_url, path)}index.md"
 
 
 def contact_links(contacts: Contacts | None) -> list[str]:
@@ -86,39 +78,9 @@ def build_llms_txt(publications: list[Publication], courses: list[Course], confi
             "Use the DOI or original publication link when citing an individual research work.",
         ]
     )
-    pages = [f"- {markdown_link('About', markdown_url(base_url, 'about'))}: Profile, affiliations and contacts."]
-    for entry in config.sections:
-        label = "Publications" if entry.path == "/" else entry.label
-        description = (
-            "Complete archive grouped by topic and year."
-            if entry.path == "/"
-            else "Courses grouped by institution, with lecture links."
-            if entry.filter and entry.filter.has_course
-            else f"Publications and materials in {entry.label}."
-        )
-        pages.append(f"- {markdown_link(label, markdown_url(base_url, entry.path))}: {markdown_text(description)}")
-    lines.extend(section("Pages", pages))
-    lines.extend(
-        section(
-            "Courses",
-            [
-                f"- {markdown_link(course.name, markdown_url(base_url, f'teaching/{course.slug}'))}: "
-                f"{markdown_text(course.school)}, {course.year}, {len(course.lectures)} lectures."
-                for course in courses
-            ],
-        )
-    )
-    lines.extend(
-        section(
-            "Data",
-            [
-                f"- {markdown_link('Catalog', f'{base_url}/data/publications.json')}: Abstracts and identifiers.",
-                f"- {markdown_link('JSON-LD', f'{base_url}/schema.jsonld')}: Identities and relationships.",
-                f"- {markdown_link('Sitemap', f'{base_url}/sitemap.xml')}: HTML page addresses.",
-                f"- {markdown_link('RSS', f'{base_url}/index.xml')}: Site page updates.",
-            ],
-        )
-    )
+    lines.extend(section("Pages", llms_page_links(config, base_url)))
+    lines.extend(section("Courses", llms_course_links(courses, base_url)))
+    lines.extend(section("Data", llms_data_links(base_url)))
     if contacts := contact_links(site.contacts):
         lines.extend(section("External profiles", contacts))
     lines.extend(
@@ -127,24 +89,60 @@ def build_llms_txt(publications: list[Publication], courses: list[Course], confi
     return "\n".join([*lines, ""])
 
 
+def llms_page_links(config: ArchiveConfig, base_url: str) -> list[str]:
+    pages = [f"- {markdown_link('About', markdown_url(base_url, 'about'))}: Profile, affiliations and contacts."]
+    for entry in config.sections:
+        if entry.path == "/":
+            label, description = "Publications", "Complete archive grouped by topic and year."
+        elif entry.filter and entry.filter.has_course:
+            label, description = entry.label, "Courses grouped by institution, with lecture links."
+        else:
+            label, description = entry.label, f"Publications and materials in {entry.label}."
+        pages.append(f"- {markdown_link(label, markdown_url(base_url, entry.path))}: {markdown_text(description)}")
+    return pages
+
+
+def course_details(school: str, year: int, lecture_count: int) -> str:
+    """Shared summary used wherever a course is linked or described."""
+    parts = [markdown_text(school), str(year), f"{lecture_count} lectures"]
+    return ", ".join(part for part in parts if part)
+
+
+def llms_course_links(courses: list[Course], base_url: str) -> list[str]:
+    return [
+        f"- {markdown_link(course.name, markdown_url(base_url, course_path(course.slug)))}: "
+        f"{course_details(course.school, course.year, len(course.lectures))}."
+        for course in courses
+    ]
+
+
+def llms_data_links(base_url: str) -> list[str]:
+    return [
+        f"- {markdown_link('Catalog', f'{base_url}/data/publications.json')}: Abstracts and identifiers.",
+        f"- {markdown_link('JSON-LD', schema_url(base_url))}: Identities and relationships.",
+        f"- {markdown_link('Sitemap', f'{base_url}/sitemap.xml')}: HTML page addresses.",
+        f"- {markdown_link('RSS', f'{base_url}/index.xml')}: Site page updates.",
+    ]
+
+
 def page_header(title: str, base_url: str, path: str) -> list[str]:
     url = page_url(base_url, path)
     return [
         f"# {markdown_text(title)}",
         "",
-        f"HTML: {markdown_link('Original page', url)} · {markdown_link('Structured data', f'{url}schema.jsonld')}",
+        f"HTML: {markdown_link('Original page', url)} · {markdown_link('Structured data', schema_url(base_url, path))}",
     ]
 
 
 def course_link(item: dict[str, Any], base_url: str) -> str:
-    title = markdown_link(item["title"], markdown_url(base_url, f"teaching/{item['slug']}"))
-    return f"{title} — {markdown_text(item.get('school', ''))}, {item['year']}, {item['lectures_count']} lectures"
+    title = markdown_link(item["title"], markdown_url(base_url, course_path(item["slug"])))
+    return f"{title} — {course_details(item.get('school', ''), item['year'], item['lectures_count'])}"
 
 
 def publication_line(item: dict[str, Any], base_url: str, path: str) -> str:
     if item.get("is_course"):
         return course_link(item, base_url)
-    url = item.get("url") or f"{page_url(base_url, path)}#publication-{item['id']}"
+    url = item.get("url") or publication_url(base_url, path, item["id"])
     parts = [markdown_link(item["title"], urljoin(page_url(base_url, path), url))]
     if authors := item.get("authors"):
         parts.append(markdown_text(", ".join(authors)))
@@ -195,7 +193,7 @@ def build_teaching_markdown(data: dict, base_url: str) -> str:
     for school in data["schools"]:
         lines.extend(section(school["name"] or "Other courses", []))
         for course in school["courses"]:
-            path = f"teaching/{course['slug']}"
+            path = course_path(course["slug"])
             title = markdown_link(course["title"], markdown_url(base_url, path))
             lines.extend(["", f"### {title}", "", f"{course['year']}, {course['lectures_count']} lectures.", ""])
             lines.extend(f"- {publication_line(lecture, base_url, path)}" for lecture in course["lectures"])
@@ -203,9 +201,9 @@ def build_teaching_markdown(data: dict, base_url: str) -> str:
 
 
 def build_course_markdown(data: dict, base_url: str) -> str:
-    path = f"teaching/{data['slug']}"
+    path = course_path(data["slug"])
     lines = page_header(data["title"], base_url, path)
-    lines.extend(["", f"{markdown_text(data['school'])}, {data['year']}, {data['lectures_count']} lectures."])
+    lines.extend(["", f"{course_details(data['school'], data['year'], data['lectures_count'])}."])
     if description := data.get("description"):
         lines.extend(["", description])
     lines.extend(section("Syllabus", []))

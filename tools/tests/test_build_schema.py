@@ -1,8 +1,6 @@
 """Schema.org graphs use public catalog identities and page content."""
 
-import json
-
-from build_schema import SchemaCatalog
+from build_schema import SchemaCatalog, summarize_graph
 from models import ArchiveConfig, Artifact, Author, Contacts, Course, Organization, Publication, SiteConfig
 
 BASE = "https://example.org"
@@ -62,7 +60,7 @@ def test_course_and_lecture_share_stable_ids() -> None:
     )
     course = Course.from_lectures("AI", "Uni", [lecture])
     schema = catalog([lecture], [course])
-    page, node, resource = json.loads(schema.course_page(course))
+    page, node, resource = schema.course_page(course)
     assert node["@type"] == "Course"
     assert node["provider"]["@id"] == "https://university.example/"
     assert page["mainEntity"] == {"@id": node["@id"]}
@@ -77,8 +75,8 @@ def test_listing_contains_only_visible_items_and_catalog_download() -> None:
     first = Publication(id="P1", type="journalArticle", year=2026, title="Shown")
     hidden = Publication(id="P2", type="journalArticle", year=2026, title="Hidden")
     schema = catalog([first, hidden])
-    page, items, article, dataset = json.loads(
-        schema.listing("/", "Publications", [schema.publication_node(first)], include_catalog=True)
+    page, items, article, dataset = schema.listing(
+        "/", "Publications", [schema.publication_node(first)], include_catalog=True
     )
     assert page["mainEntity"] == {"@id": items["@id"]}
     assert items["numberOfItems"] == 1
@@ -124,3 +122,20 @@ def test_teaching_summary_keeps_identity_without_repeating_full_metadata() -> No
     assert all(detailed[key] == value for key, value in summary.items())
     assert {"@id", "@type", "name", "url", "isPartOf"} == set(summary)
     assert "author" in detailed and "datePublished" in detailed
+
+
+def test_inline_projection_preserves_relationships_and_full_graph() -> None:
+    lecture = Publication(
+        id="L", type="presentation", year=2026, title="Lecture", series="AI", presentationType="Lecture"
+    )
+    course = Course.from_lectures("AI", "University", [lecture])
+    schema = catalog([lecture], [course])
+    full = schema.course_page(course)
+    detailed_lecture = full[-1]
+    compact_lecture = summarize_graph(full)[-1]
+    assert compact_lecture["@id"] == detailed_lecture["@id"]
+    assert compact_lecture["isPartOf"] == detailed_lecture["isPartOf"]
+    assert "identifier" in detailed_lecture and "identifier" not in compact_lecture
+    overview = summarize_graph(full, teaching_index=True)
+    assert all(node["@type"] != detailed_lecture["@type"] for node in overview)
+    assert "hasPart" not in overview[-1]

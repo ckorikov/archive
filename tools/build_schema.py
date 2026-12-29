@@ -6,6 +6,7 @@ from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 from models import ArchiveConfig, Author, Course, Publication
+from resolve_urls import course_path, page_url, publication_url
 
 # Zotero item types and the archive's website-type overrides.
 WORK_TYPES = {
@@ -102,15 +103,15 @@ class SchemaCatalog:
         return f"{self.base_url}/about/#person"
 
     def page_url(self, path: str) -> str:
-        return f"{self.base_url}/{path.strip('/')}/" if path.strip("/") else f"{self.base_url}/"
+        return page_url(self.base_url, path)
 
     def course_url(self, course: Course) -> str:
-        return self.page_url(f"teaching/{course.slug}")
+        return self.page_url(course_path(course.slug))
 
     def publication_id(self, publication: Publication) -> str:
         course = self.lecture_courses.get(publication.id)
-        page = self.course_url(course) if course else self.page_url("/")
-        return f"{page}#publication-{publication.id}"
+        path = course_path(course.slug) if course else "/"
+        return publication_url(self.base_url, path, publication.id)
 
     def author_node(self, author: Author) -> dict[str, Any]:
         """Use the owner identity only for configured aliases or matching ORCID."""
@@ -128,7 +129,7 @@ class SchemaCatalog:
         return node
 
     def publication_summary(self, publication: Publication) -> dict[str, Any]:
-        """Identity and visible resource links for compact teaching listings."""
+        """Common identity and source links for a publication entity."""
         work_type = WORK_TYPES.get(publication.type, "CreativeWork")
         if (
             publication.type == "computerProgram"
@@ -274,7 +275,7 @@ class SchemaCatalog:
         *,
         include_catalog: bool = False,
         extra_nodes: list[dict[str, Any]] | None = None,
-    ) -> str:
+    ) -> list[dict[str, Any]]:
         url = self.page_url(path)
         list_id = f"{url}#items"
         page = {
@@ -299,7 +300,7 @@ class SchemaCatalog:
             dataset = self.dataset_node()
             page["hasPart"] = reference(dataset["@id"])
             graph.append(dataset)
-        return json.dumps(graph, ensure_ascii=False, separators=(",", ":"))
+        return graph
 
     def dataset_node(self) -> dict[str, Any]:
         url = f"{self.base_url}/data/publications.json"
@@ -314,7 +315,7 @@ class SchemaCatalog:
             "distribution": {"@type": "DataDownload", "contentUrl": url, "encodingFormat": "application/json"},
         }
 
-    def course_page(self, course: Course) -> str:
+    def course_page(self, course: Course) -> list[dict[str, Any]]:
         url = self.course_url(course)
         node = self.course_node(course, include_lectures=True)
         if description := self.config.course_description(course.slug):
@@ -327,6 +328,34 @@ class SchemaCatalog:
             "isPartOf": reference(f"{self.base_url}/#website"),
             "mainEntity": reference(node["@id"]),
         }
-        return json.dumps(
-            [page, node, *(self.publication_node(lecture) for lecture in course.lectures)], ensure_ascii=False
-        )
+        return [page, node, *(self.publication_node(lecture) for lecture in course.lectures)]
+
+
+def summarize_graph(graph: list[dict[str, Any]], *, teaching_index: bool = False) -> list[dict[str, Any]]:
+    """Project the detailed graph into the smaller inline HTML representation."""
+    summary = []
+    for node in graph:
+        is_publication = "#publication-" in node["@id"]
+        if teaching_index and is_publication:
+            continue
+        if is_publication:
+            fields = {"@id", "@type", "name", "url", "learningResourceType"}
+            if "learningResourceType" in node:
+                fields.add("isPartOf")
+        elif teaching_index and node["@type"] == "Course":
+            fields = {"@id", "@type", "name", "url", "provider", "temporalCoverage"}
+        else:
+            summary.append(node)
+            continue
+        summary.append({key: value for key, value in node.items() if key in fields})
+    return summary
+
+
+def schema_fields(graph: list[dict[str, Any]], *, teaching_index: bool = False) -> dict[str, str]:
+    """Serialize full and compact graphs from the same source of truth."""
+    return {
+        "schema_json": json.dumps(graph, ensure_ascii=False, separators=(",", ":")),
+        "schema_summary_json": json.dumps(
+            summarize_graph(graph, teaching_index=teaching_index), ensure_ascii=False, separators=(",", ":")
+        ),
+    }

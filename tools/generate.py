@@ -20,7 +20,7 @@ from build_markdown import (
 from build_markdown import build_llms_txt as build_llms_txt
 from build_markdown import quote_block as quote_block
 from build_markdown import strip_shortcodes as strip_shortcodes
-from build_schema import SchemaCatalog
+from build_schema import SchemaCatalog, schema_fields
 from models import (
     ArchiveConfig,
     Course,
@@ -311,11 +311,18 @@ def generate_index(
         "nav": nav_items,
         "groups": groups_data,
         "schema_base_url": schema.base_url,
-        "schema_json": schema.listing(
-            "/",
-            "Publications",
-            [schema.node_for_item(item) for group in groups_data for year in group["items"] for item in year["items"]],
-            include_catalog=True,
+        **schema_fields(
+            schema.listing(
+                "/",
+                "Publications",
+                [
+                    schema.node_for_item(item)
+                    for group in groups_data
+                    for year in group["items"]
+                    for item in year["items"]
+                ],
+                include_catalog=True,
+            )
         ),
     }
     data["markdown_text"] = build_index_markdown(data, schema.base_url)
@@ -344,8 +351,10 @@ def generate_section(
         "date": latest_pub_date(publications),
         "publications_count": len(publications),
         "items": groups,
-        "schema_json": schema.listing(
-            section.path, section.label, [schema.node_for_item(item) for group in groups for item in group["items"]]
+        **schema_fields(
+            schema.listing(
+                section.path, section.label, [schema.node_for_item(item) for group in groups for item in group["items"]]
+            )
         ),
     }
 
@@ -371,7 +380,7 @@ def generate_course_page(
         "year": course.year,
         "lectures_count": len(course.lectures),
         "lectures": [sectioned_lecture_item(lec, config) for lec in course.lectures],
-        "schema_json": schema.course_page(course),
+        **schema_fields(schema.course_page(course)),
     }
     page_data = with_description(course_data, course, config)
     page_data["markdown_text"] = build_course_markdown(page_data, schema.base_url)
@@ -400,15 +409,18 @@ def generate_teaching(
         "date": latest_pub_date(all_lectures),
         "courses_count": len(courses),
         "schools": schools,
-        "schema_json": schema.listing(
-            "/teaching/",
-            "Teaching",
-            [
-                schema.course_node(schema.by_slug[card["slug"]], include_lectures=True)
-                for school in schools
-                for card in school["courses"]
-            ],
-            extra_nodes=[schema.publication_node(lecture) for course in courses for lecture in course.lectures],
+        **schema_fields(
+            schema.listing(
+                "/teaching/",
+                "Teaching",
+                [
+                    schema.course_node(schema.by_slug[card["slug"]], include_lectures=True)
+                    for school in schools
+                    for card in school["courses"]
+                ],
+                extra_nodes=[schema.publication_node(lecture) for course in courses for lecture in course.lectures],
+            ),
+            teaching_index=True,
         ),
     }
     data["markdown_text"] = build_teaching_markdown(data, schema.base_url)

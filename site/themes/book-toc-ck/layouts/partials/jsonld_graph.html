@@ -1,3 +1,4 @@
+{{- $page := .page -}}
 {{- /* Common entities and page-specific JSON-LD generated from the catalog. */ -}}
 {{- $base := strings.TrimSuffix "/" site.BaseURL -}}
 {{- with site.GetPage "/" -}}
@@ -63,16 +64,20 @@
 "author" (dict "@id" $personID)
 -}}
 {{- $graph := slice $person $website -}}
-{{- with .Params.schema_json -}}
+{{- $pageGraph := $page.Params.schema_json -}}
+{{- if .summary -}}
+  {{- with $page.Params.schema_summary_json }}{{ $pageGraph = . }}{{ end -}}
+{{- end -}}
+{{- with $pageGraph -}}
   {{- range transform.Unmarshal . -}}
     {{- $graph = $graph | append . -}}
   {{- end -}}
 {{- else -}}
-  {{- $pageURL := printf "%s%s" $base .RelPermalink -}}
-  {{- $page := dict "@type" "WebPage" "@id" (printf "%s#webpage" $pageURL) "url" $pageURL "name" .Title "isPartOf" (dict "@id" $websiteID) -}}
-  {{- if eq .Type "about" -}}
-    {{- $page = merge $page (dict "@type" "ProfilePage" "mainEntity" (dict "@id" $personID)) -}}
+  {{- $pageURL := printf "%s%s" $base $page.RelPermalink -}}
+  {{- $pageNode := dict "@type" "WebPage" "@id" (printf "%s#webpage" $pageURL) "url" $pageURL "name" $page.Title "isPartOf" (dict "@id" $websiteID) -}}
+  {{- if eq $page.Type "about" -}}
+    {{- $pageNode = merge $pageNode (dict "@type" "ProfilePage" "mainEntity" (dict "@id" $personID)) -}}
   {{- end -}}
-  {{- $graph = $graph | append $page -}}
+  {{- $graph = $graph | append $pageNode -}}
 {{- end -}}
 {{- return $graph -}}

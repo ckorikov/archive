@@ -1,1 +1,1 @@
-{{- jsonify (dict "@context" "https://schema.org" "@graph" (partial "jsonld_graph.html" .)) -}}
+{{- jsonify (dict "@context" "https://schema.org" "@graph" (partial "jsonld_graph.html" (dict "page" . "summary" false))) -}}
